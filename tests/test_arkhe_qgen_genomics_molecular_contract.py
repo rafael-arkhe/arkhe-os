@@ -1968,3 +1968,84 @@ def test_qg3_molecular_model_json_schema_fails_closed_when_removed_or_weakened(
             expected_prohibitions=qg3_locks,
             sample_payload=_valid_molecular_model_record(),
         )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r\n"])
+@pytest.mark.parametrize(
+    ("schema_rel_path", "record_factory", "field_name"),
+    [
+        (
+            GENOMIC_DATASET_SCHEMA_REL_PATH,
+            _valid_genomic_dataset_record,
+            "reference_genome_digest",
+        ),
+        (
+            GENOMIC_DATASET_SCHEMA_REL_PATH,
+            _valid_genomic_dataset_record,
+            "content_digest_sha256",
+        ),
+        (
+            GENOMIC_DATASET_SCHEMA_REL_PATH,
+            _valid_genomic_dataset_record,
+            "created_at_utc",
+        ),
+        (
+            GENOMIC_DATASET_SCHEMA_REL_PATH,
+            _valid_genomic_dataset_record,
+            "organism_taxon_id",
+        ),
+        (
+            GENOMIC_VARIANT_SET_SCHEMA_REL_PATH,
+            _valid_genomic_variant_set_record,
+            "reference_genome_digest",
+        ),
+        (
+            GENOMIC_VARIANT_SET_SCHEMA_REL_PATH,
+            _valid_genomic_variant_set_record,
+            "target_regions_bed_digest",
+        ),
+        (
+            GENOMIC_VARIANT_SET_SCHEMA_REL_PATH,
+            _valid_genomic_variant_set_record,
+            "caller_parameters_digest",
+        ),
+        (
+            GENOMIC_VARIANT_SET_SCHEMA_REL_PATH,
+            _valid_genomic_variant_set_record,
+            "variant_set_digest_sha256",
+        ),
+        (
+            MOLECULAR_MODEL_SCHEMA_REL_PATH,
+            _valid_molecular_model_record,
+            "atomic_coordinates_xyz_digest",
+        ),
+        (
+            MOLECULAR_MODEL_SCHEMA_REL_PATH,
+            _valid_molecular_model_record,
+            "model_digest_sha256",
+        ),
+    ],
+)
+def test_qgen_qg1_qg3_schemas_reject_trailing_newlines(
+    schema_rel_path: Path,
+    record_factory: Callable[[], dict[str, Any]],
+    field_name: str,
+    suffix: str,
+) -> None:
+    """Rejeita \\n e \\r\\n finais diretamente em Draft202012Validator sem format_checker."""
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:
+        pytest.fail("FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente")
+
+    schema = json.loads((REPO_ROOT / schema_rel_path).read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    payload = copy.deepcopy(record_factory())
+    payload[field_name] = str(payload[field_name]) + suffix
+    _assert_schema_rejects(
+        validator,
+        payload,
+        f"{schema_rel_path.name}:{field_name}_suffix_{suffix!r}",
+    )

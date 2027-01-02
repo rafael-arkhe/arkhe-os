@@ -258,6 +258,28 @@ def _is_non_empty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _contains_line_break(value: Any) -> bool:
+    return isinstance(value, str) and ("\n" in value or "\r" in value)
+
+
+def _contains_c0_control_char(value: Any) -> bool:
+    return isinstance(value, str) and any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _validate_single_line_str(value: Any, *, field_path: str, errors: list[str]) -> None:
+    if _contains_line_break(value):
+        errors.append(
+            f"FAIL_CLOSED: {field_path} não pode conter quebras de linha (\\n ou \\r): {value!r}"
+        )
+    elif _contains_c0_control_char(value):
+        errors.append(
+            f"FAIL_CLOSED: {field_path} não pode conter caracteres de controle C0 "
+            f"(0x00..0x1f ou 0x7f): {value!r}"
+        )
+    elif not _is_non_empty_str(value):
+        errors.append(f"FAIL_CLOSED: {field_path} deve ser string não vazia")
+
+
 def _is_valid_sha256(value: Any) -> bool:
     return (
         isinstance(value, str)
@@ -642,8 +664,11 @@ def validate_gm45k_readonly_inventory_bundle(
             "ro.boot.hardware.revision",
             "ro.build.fingerprint",
         ):
-            if not _is_non_empty_str(device_identity.get(field)):
-                errors.append(f"FAIL_CLOSED: device_identity.{field} deve ser string não vazia")
+            _validate_single_line_str(
+                device_identity.get(field),
+                field_path=f"device_identity.{field}",
+                errors=errors,
+            )
         for opt_field in (
             "ro.product.board",
             "ro.hardware",
@@ -651,8 +676,12 @@ def validate_gm45k_readonly_inventory_bundle(
             "ro.build.version.release",
             "ro.build.version.sdk",
         ):
-            if opt_field in device_identity and not _is_non_empty_str(device_identity[opt_field]):
-                errors.append(f"FAIL_CLOSED: device_identity.{opt_field} deve ser string não vazia")
+            if opt_field in device_identity:
+                _validate_single_line_str(
+                    device_identity[opt_field],
+                    field_path=f"device_identity.{opt_field}",
+                    errors=errors,
+                )
         if "ro.boot.slot_suffix" in device_identity and (
             device_identity["ro.boot.slot_suffix"] not in VALID_SLOT_SUFFIXES
         ):
@@ -696,9 +725,11 @@ def validate_gm45k_readonly_inventory_bundle(
                 f"FAIL_CLOSED: bootloader_state.current-slot inválido: {bootloader['current-slot']!r}"
             )
         for opt_field in ("version-bootloader", "version-baseband", "product"):
-            if opt_field in bootloader and not _is_non_empty_str(bootloader[opt_field]):
-                errors.append(
-                    f"FAIL_CLOSED: bootloader_state.{opt_field} deve ser string não vazia"
+            if opt_field in bootloader:
+                _validate_single_line_str(
+                    bootloader[opt_field],
+                    field_path=f"bootloader_state.{opt_field}",
+                    errors=errors,
                 )
 
     # 3. kernel_evidence
@@ -711,8 +742,11 @@ def validate_gm45k_readonly_inventory_bundle(
     )
     if kernel is not None:
         for field in ("uname_a", "proc_version", "kmi_branch_observed"):
-            if not _is_non_empty_str(kernel.get(field)):
-                errors.append(f"FAIL_CLOSED: kernel_evidence.{field} deve ser string não vazia")
+            _validate_single_line_str(
+                kernel.get(field),
+                field_path=f"kernel_evidence.{field}",
+                errors=errors,
+            )
 
         commit_val = kernel.get("kernel_commit")
         if commit_val is not None and not _is_valid_sha1_commit(commit_val):
@@ -735,10 +769,21 @@ def validate_gm45k_readonly_inventory_bundle(
                     )
         if "kmi_branch_reconciled" in kernel:
             rec_val = kernel["kmi_branch_reconciled"]
-            if rec_val is not None and not _is_non_empty_str(rec_val):
-                errors.append(
-                    "FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled deve ser string não vazia ou null"
-                )
+            if rec_val is not None:
+                if _contains_line_break(rec_val):
+                    errors.append(
+                        f"FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled não pode conter "
+                        f"quebras de linha (\\n ou \\r): {rec_val!r}"
+                    )
+                elif _contains_c0_control_char(rec_val):
+                    errors.append(
+                        f"FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled não pode conter "
+                        f"caracteres de controle C0 (0x00..0x1f ou 0x7f): {rec_val!r}"
+                    )
+                elif not _is_non_empty_str(rec_val):
+                    errors.append(
+                        "FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled deve ser string não vazia ou null"
+                    )
 
         _validate_kmi_non_deduction(kernel, errors)
 
@@ -792,10 +837,21 @@ def validate_gm45k_readonly_inventory_bundle(
                     f"encontrado {regulatory.get('jurisdiction')!r}"
                 )
             cert_id = regulatory.get("anatel_certificate_id")
-            if cert_id is not None and not _is_non_empty_str(cert_id):
-                errors.append(
-                    "FAIL_CLOSED: regulatory_evidence.anatel_certificate_id deve ser string não vazia ou null"
-                )
+            if cert_id is not None:
+                if _contains_line_break(cert_id):
+                    errors.append(
+                        f"FAIL_CLOSED: regulatory_evidence.anatel_certificate_id não pode conter "
+                        f"quebras de linha (\\n ou \\r): {cert_id!r}"
+                    )
+                elif _contains_c0_control_char(cert_id):
+                    errors.append(
+                        f"FAIL_CLOSED: regulatory_evidence.anatel_certificate_id não pode conter "
+                        f"caracteres de controle C0 (0x00..0x1f ou 0x7f): {cert_id!r}"
+                    )
+                elif not _is_non_empty_str(cert_id):
+                    errors.append(
+                        "FAIL_CLOSED: regulatory_evidence.anatel_certificate_id deve ser string não vazia ou null"
+                    )
             cert_sha = regulatory.get("anatel_certificate_sha256")
             if cert_sha is not None and not _is_valid_sha256(cert_sha):
                 errors.append(
@@ -1240,6 +1296,112 @@ def run_gm45k_self_test(
         )
         errors.append(
             f"FAIL_CLOSED: self-test[reject_control_and_non_ascii_whitespace_commands]: {detail}"
+        )
+
+    # 8. Rejeição fail-closed de quebra de linha (\n/\r) nos 8 campos escalares físicos
+    physical_newline_targets: tuple[tuple[str, str], ...] = (
+        ("device_identity", "ro.product.device"),
+        ("device_identity", "ro.boot.hardware.revision"),
+        ("device_identity", "ro.build.fingerprint"),
+        ("device_identity", "ro.build.version.release"),
+        ("device_identity", "ro.build.version.sdk"),
+        ("kernel_evidence", "uname_a"),
+        ("kernel_evidence", "proc_version"),
+        ("kernel_evidence", "kmi_branch_observed"),
+    )
+    nl_failed_fields: list[str] = []
+    for section_name, field_name in physical_newline_targets:
+        for suffix in ("\n", "\r"):
+            nl_bundle = copy.deepcopy(base_bundle)
+            nl_bundle[section_name][field_name] = f"{nl_bundle[section_name][field_name]}{suffix}"
+            nl_report = validate_gm45k_readonly_inventory_bundle(
+                nl_bundle,
+                schema_path=effective_schema_path,
+                repo_root=effective_repo_root,
+            )
+            if not (
+                not nl_report.valid
+                and _all_gm_close_blocked(nl_report)
+                and any(
+                    f"{section_name}.{field_name}" in err and "quebras de linha" in err
+                    for err in nl_report.errors
+                )
+            ):
+                nl_failed_fields.append(f"{section_name}.{field_name}+{suffix!r}")
+
+    if not nl_failed_fields:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_trailing_newline_in_device_and_kernel_fields",
+                passed=True,
+                details=(
+                    "quebras de linha (\\n/\\r) nos 8 campos escalares de device_identity e "
+                    "kernel_evidence rejeitadas em modo fail-closed"
+                ),
+            )
+        )
+    else:
+        detail = (
+            "campos escalares com quebra de linha (\\n/\\r) aceitos indevidamente: "
+            + ", ".join(nl_failed_fields)
+        )
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_trailing_newline_in_device_and_kernel_fields",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_trailing_newline_in_device_and_kernel_fields]: {detail}"
+        )
+
+    # 9. Rejeição fail-closed de caracteres de controle C0 (\x00 / \x1b) nos 8 campos físicos
+    c0_failed_fields: list[str] = []
+    for section_name, field_name in physical_newline_targets:
+        for suffix in ("\x00", "\x1b"):
+            c0_bundle = copy.deepcopy(base_bundle)
+            c0_bundle[section_name][field_name] = f"{c0_bundle[section_name][field_name]}{suffix}"
+            c0_report = validate_gm45k_readonly_inventory_bundle(
+                c0_bundle,
+                schema_path=effective_schema_path,
+                repo_root=effective_repo_root,
+            )
+            if not (
+                not c0_report.valid
+                and _all_gm_close_blocked(c0_report)
+                and any(
+                    f"{section_name}.{field_name}" in err and "controle C0" in err
+                    for err in c0_report.errors
+                )
+            ):
+                c0_failed_fields.append(f"{section_name}.{field_name}+{suffix!r}")
+
+    if not c0_failed_fields:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_c0_control_chars_in_device_and_kernel_fields",
+                passed=True,
+                details=(
+                    "caracteres de controle C0 (\\x00/\\x1b) nos 8 campos escalares de "
+                    "device_identity e kernel_evidence rejeitados em modo fail-closed"
+                ),
+            )
+        )
+    else:
+        detail = (
+            "campos escalares com caractere de controle C0 aceitos indevidamente: "
+            + ", ".join(c0_failed_fields)
+        )
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_c0_control_chars_in_device_and_kernel_fields",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_c0_control_chars_in_device_and_kernel_fields]: {detail}"
         )
 
     passed = bool(checks) and all(item.passed for item in checks) and not errors

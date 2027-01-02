@@ -71,6 +71,50 @@ def test_verifier_contains_no_assert_statements_for_python_o_safety() -> None:
     )
 
 
+def test_verifier_has_no_duplicate_top_level_definitions_and_sha256_uses_control_char_guard() -> (
+    None
+):
+    """Guarda AST fail-closed (imune a python3 -O): bloqueia redefinições top-level duplicadas."""
+    tree = ast.parse(SCRIPT_PATH.read_text(encoding="utf-8"), filename=str(SCRIPT_PATH))
+    definitions: dict[str, list[int]] = {}
+    sha256_fn: ast.FunctionDef | None = None
+
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            definitions.setdefault(node.name, []).append(node.lineno)
+            if isinstance(node, ast.FunctionDef) and node.name == "_is_valid_sha256_prefixed":
+                sha256_fn = node
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    definitions.setdefault(target.id, []).append(node.lineno)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            definitions.setdefault(node.target.id, []).append(node.lineno)
+
+    duplicates = {name: lines for name, lines in definitions.items() if len(lines) > 1}
+    if duplicates:
+        raise AssertionError(
+            "scripts/verify_aos_pqc_transition_policy.py contém definições top-level "
+            f"duplicadas: {duplicates}"
+        )
+
+    if sha256_fn is None:
+        raise AssertionError(
+            "scripts/verify_aos_pqc_transition_policy.py não define _is_valid_sha256_prefixed"
+        )
+
+    calls_control_char_guard = any(
+        isinstance(child, ast.Call)
+        and isinstance(child.func, ast.Name)
+        and child.func.id == "_contains_control_chars"
+        for child in ast.walk(sha256_fn)
+    )
+    if not calls_control_char_guard:
+        raise AssertionError(
+            "_is_valid_sha256_prefixed deve referenciar e invocar _contains_control_chars"
+        )
+
+
 def test_check_schema_cli_under_python_optimized_verifies_schema_parity_and_locks() -> None:
     proc = _run_cli_optimized("--check-schema", "--json")
     assert proc.returncode == 0, proc.stderr
@@ -374,6 +418,35 @@ def test_rejects_open_schema_strict_json_violations_and_cli_conflicts(tmp_path: 
 
 
 @pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_info:
+        verifier.loads_strict_json(raw_payload)
+    assert exc_info.value.code == verifier.CODE_SCHEMA_VALIDATION_FAILED
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    proc_bad = _run_cli_optimized("--evaluation", str(bad_file), "--json")
+    assert proc_bad.returncode == 1
+    payload = json.loads(proc_bad.stdout)
+    assert payload["passed"] is False
+    assert verifier.CODE_SCHEMA_VALIDATION_FAILED in {
+        item["code"] for item in payload["violations"]
+    }
+
+
+@pytest.mark.parametrize(
     ("case_id", "poisoned_json"),
     [
         ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}'),
@@ -466,11 +539,13 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
     assert (
         evidence_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY] == verifier.CONTRACT_ID
     )
-    assert (
-        asi_conformance_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY]
-        == verifier.CONTRACT_ID
-    )
-    assert asi_conformance_schema["x-aos-contract"]["pqc_cutoff_date"] == verifier.CUTOFF_DATE
+    asi_pqc_ssot = asi_conformance_schema["x-aos-contract"][verifier.ASI_READONLY_REFS_KEY][
+        verifier.ASI_PQC_SSOT_KEY
+    ]
+    assert asi_pqc_ssot["contract_id"] == verifier.CONTRACT_ID
+    assert asi_pqc_ssot["cutoff_date"] == verifier.CUTOFF_DATE
+    for dup_key in verifier.ASI_FORBIDDEN_DUPLICATE_PQC_KEYS:
+        assert dup_key not in asi_conformance_schema["x-aos-contract"]
     assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_doc) is not None
     assert verifier.CUTOFF_DATE in wss_doc
     assert "ML-DSA-65" in wss_doc
@@ -706,9 +781,11 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
         == ()
     )
 
-    # 2. Negativo A: remover referência pqc_transition_policy em AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
+    # 2. Negativo A: remover referência SSOT aos_pqc_transition_policy_v0_1 em AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
     tampered_missing_ref = copy.deepcopy(asi_conformance_schema)
-    tampered_missing_ref["x-aos-contract"].pop(verifier.PQC_POLICY_CROSS_REF_KEY, None)
+    tampered_missing_ref["x-aos-contract"][verifier.ASI_READONLY_REFS_KEY].pop(
+        verifier.ASI_PQC_SSOT_KEY, None
+    )
     tampered_missing_ref_path = tmp_path / "asi_missing_pqc_ref.schema.json"
     tampered_missing_ref_path.write_text(
         json.dumps(tampered_missing_ref, indent=2), encoding="utf-8"
@@ -724,9 +801,11 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
         item["code"] for item in json.loads(proc_missing_ref.stdout)["violations"]
     }
 
-    # 3. Negativo B: deriva na data de corte 2028-01-01 em AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
+    # 3. Negativo B: deriva na data de corte 2028-01-01 no SSOT de AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
     tampered_cutoff = copy.deepcopy(asi_conformance_schema)
-    tampered_cutoff["x-aos-contract"]["pqc_cutoff_date"] = "2099-01-01"
+    tampered_cutoff["x-aos-contract"][verifier.ASI_READONLY_REFS_KEY][verifier.ASI_PQC_SSOT_KEY][
+        "cutoff_date"
+    ] = "2099-01-01"
     tampered_cutoff_path = tmp_path / "asi_drifted_cutoff.schema.json"
     tampered_cutoff_path.write_text(json.dumps(tampered_cutoff, indent=2), encoding="utf-8")
     proc_cutoff = _run_cli_optimized(
@@ -738,6 +817,37 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
     assert proc_cutoff.returncode == 1
     assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
         item["code"] for item in json.loads(proc_cutoff.stdout)["violations"]
+    }
+
+    # 3b. Negativo B2: reinserir chave PQC duplicada no topo de x-aos-contract falha fechado.
+    for dup_key in verifier.ASI_FORBIDDEN_DUPLICATE_PQC_KEYS:
+        tampered_dup = copy.deepcopy(asi_conformance_schema)
+        tampered_dup["x-aos-contract"][dup_key] = verifier.CONTRACT_ID
+        dup_violations = verifier.validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_doc,
+            wss_conformance_doc,
+            tampered_dup,
+        )
+        assert any(
+            v.code == verifier.CODE_UNKNOWN_FIELD_REJECTED and dup_key in v.message
+            for v in dup_violations
+        )
+
+    tampered_dup_cli = copy.deepcopy(asi_conformance_schema)
+    tampered_dup_cli["x-aos-contract"]["pqc_transition_policy"] = verifier.CONTRACT_ID
+    tampered_dup_path = tmp_path / "asi_duplicate_pqc_key.schema.json"
+    tampered_dup_path.write_text(json.dumps(tampered_dup_cli, indent=2), encoding="utf-8")
+    proc_dup = _run_cli_optimized(
+        "--asi-conformance-schema",
+        str(tampered_dup_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_dup.returncode == 1
+    assert verifier.CODE_UNKNOWN_FIELD_REJECTED in {
+        item["code"] for item in json.loads(proc_dup.stdout)["violations"]
     }
 
     # 4. Negativo C: arquivo consumidor ASI ausente falha fechado.
@@ -777,3 +887,270 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
     )
     assert "negative_asi_conformance_schema_cutoff_date_drift" in case_ids
     assert case_ids["negative_asi_conformance_schema_cutoff_date_drift"]["passed"] is True
+    assert "negative_asi_conformance_schema_duplicate_top_level_pqc_key" in case_ids
+    assert case_ids["negative_asi_conformance_schema_duplicate_top_level_pqc_key"]["passed"] is True
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\r\n"])
+def test_rejects_trailing_newline_and_cr_in_policy_digest_and_provenance_under_python_o(
+    tmp_path: Path,
+    suffix: str,
+) -> None:
+    """Teste consumidor fail-closed (imune a python3 -O): rejeita \\n/\\r em policy_digest e provenance."""
+    schema, schema_sha, c14n, c14n_sha, doc, doc_sha = _load_canonical_artifacts()
+
+    bad_digest_payload = verifier.build_policy_evaluation_fixture()
+    bad_digest_payload["policy_digest"] = bad_digest_payload["policy_digest"] + suffix
+    report = verifier.verify_policy_evaluation(
+        schema,
+        c14n,
+        doc,
+        bad_digest_payload,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+        c14n_profile_path=str(C14N_PROFILE_PATH),
+        c14n_profile_sha256=c14n_sha,
+        doc_path=str(DOC_PATH),
+        doc_sha256=doc_sha,
+    )
+    if report.passed is not False or report.status != "REJECTED_FAIL_CLOSED":
+        raise AssertionError(f"policy_digest com {suffix!r} foi aceito indevidamente: {report!r}")
+    if verifier.CODE_SCHEMA_VALIDATION_FAILED not in _violation_codes(report):
+        raise AssertionError(
+            f"esperado {verifier.CODE_SCHEMA_VALIDATION_FAILED!r} para policy_digest com {suffix!r}"
+        )
+
+    bad_digest_path = tmp_path / f"policy_digest_{repr(suffix).strip(chr(39))}.json"
+    bad_digest_path.write_text(json.dumps(bad_digest_payload, indent=2), encoding="utf-8")
+    proc = _run_cli_optimized("--evaluation", str(bad_digest_path), "--json")
+    if proc.returncode != 1:
+        raise AssertionError(
+            f"CLI sob python3 -O aceitou policy_digest com {suffix!r}: {proc.stdout}"
+        )
+    cli_payload = json.loads(proc.stdout)
+    if cli_payload.get("passed") is not False:
+        raise AssertionError(f"CLI retornou passed!=False para policy_digest com {suffix!r}")
+
+    for prov_field in ("provenance_id", "artifact_digest"):
+        prov = {
+            "provenance_id": "legacy-receipt-2027-12-31-0001",
+            "origin_signed_date": "2027-12-31",
+            "artifact_digest": "sha256:" + "a" * 64,
+        }
+        prov[prov_field] = prov[prov_field] + suffix
+        bad_prov_payload = verifier.build_policy_evaluation_fixture(
+            operation="verify",
+            signature_profile="ED25519",
+            evaluated_date="2028-01-01",
+            usage_mode="legacy-use",
+            legacy_provenance=prov,
+            verdict="ALLOW_LEGACY_VERIFY_ONLY",
+            rejection_code=None,
+        )
+        prov_report = verifier.verify_policy_evaluation(
+            schema,
+            c14n,
+            doc,
+            bad_prov_payload,
+            schema_path=str(SCHEMA_PATH),
+            schema_sha256=schema_sha,
+            c14n_profile_path=str(C14N_PROFILE_PATH),
+            c14n_profile_sha256=c14n_sha,
+            doc_path=str(DOC_PATH),
+            doc_sha256=doc_sha,
+        )
+        if prov_report.passed is not False:
+            raise AssertionError(
+                f"legacy_provenance.{prov_field} com {suffix!r} foi aceito indevidamente"
+            )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_pqc_verifier_rejects_trailing_newline_and_control_chars_fail_closed(
+    tmp_path: Path,
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em policy_digest, datas e legacy_provenance."""
+    # 1. policy_digest com caractere de controle final.
+    bad_policy = verifier.build_policy_evaluation_fixture()
+    bad_policy["policy_digest"] = f"{bad_policy['policy_digest']}{suffix}"
+    bad_policy_path = tmp_path / f"bad_policy_{ord(suffix)}.json"
+    bad_policy_path.write_text(json.dumps(bad_policy, indent=2), encoding="utf-8")
+    proc_policy = _run_cli_optimized("--evaluation", str(bad_policy_path), "--json")
+    if proc_policy.returncode != 1:
+        raise AssertionError(
+            f"policy_digest com {suffix!r} deveria falhar fechado (rc={proc_policy.returncode})"
+        )
+    policy_payload = json.loads(proc_policy.stdout)
+    if policy_payload["passed"] is not False:
+        raise AssertionError("policy_digest com caractere de controle deve retornar passed=False")
+
+    # 2. evaluated_date com caractere de controle final.
+    bad_date = verifier.build_policy_evaluation_fixture()
+    bad_date["signature_evaluation"]["evaluated_date"] = (
+        f"{bad_date['signature_evaluation']['evaluated_date']}{suffix}"
+    )
+    date_violations = verifier.validate_evaluation_semantics(bad_date)
+    if not any(v.code == verifier.CODE_INVALID_ISO_DATE for v in date_violations):
+        raise AssertionError(
+            f"evaluated_date com {suffix!r} deve falhar com {verifier.CODE_INVALID_ISO_DATE}"
+        )
+
+    # 3. legacy_provenance.artifact_digest com caractere de controle final.
+    legacy_prov = {
+        "provenance_id": "prov-legacy-2027-01",
+        "origin_signed_date": "2027-12-31",
+        "artifact_digest": f"sha256:{'a' * 64}{suffix}",
+    }
+    bad_legacy = verifier.build_policy_evaluation_fixture(
+        operation="verify",
+        signature_profile="ED25519",
+        evaluated_date=verifier.CUTOFF_DATE,
+        usage_mode="legacy-use",
+        legacy_provenance=legacy_prov,
+        verdict="ALLOW_LEGACY_VERIFY_ONLY",
+        rejection_code=None,
+    )
+    legacy_violations = verifier.validate_evaluation_semantics(bad_legacy)
+    if not any(v.code == verifier.CODE_SCHEMA_VALIDATION_FAILED for v in legacy_violations):
+        raise AssertionError(
+            f"legacy_provenance.artifact_digest com {suffix!r} deve falhar fechado"
+        )
+
+
+def test_rejects_missing_pqc_binding_or_cutoff_drift_in_ersc(tmp_path: Path) -> None:
+    """Teste consumidor bidirecional fail-closed: exige vínculo PQC 2028-01-01 no ERSC-v0.1."""
+    assert verifier.ERSC_CONTRACT_ID in verifier.REQUIRED_IMPACTED_CONTRACTS
+    assert verifier.ERSC_CONTRACT_ID in verifier.EXPECTED_X_AOS_LISTS["related_contracts"]
+
+    homologation_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_HOMOLOGATION_SCHEMA_REL
+    )
+    evidence_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_EVIDENCE_SCHEMA_REL
+    )
+    wss_doc, _ = verifier.load_text_file(REPO_ROOT / verifier.DEFAULT_WSS_CONTRACT_DOC_REL)
+    wss_conformance_doc, _ = verifier.load_text_file(
+        REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
+    )
+    asi_conformance_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
+    )
+    ersc_path = REPO_ROOT / verifier.DEFAULT_ERSC_SCHEMA_REL
+    assert ersc_path.is_file(), f"consumidor ERSC ausente: {ersc_path}"
+    ersc_schema, _ = verifier.load_strict_json_file(ersc_path)
+
+    # 1. Vínculo canônico válido passa na API direta.
+    assert (
+        verifier.validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_doc,
+            wss_conformance_doc,
+            asi_conformance_schema,
+            ersc_schema,
+        )
+        == ()
+    )
+
+    # 2. Negativo A: remover AOS-PQC-TRANSITION-POLICY-v0.1 de $defs.ReadonlyContractRefs falha fechado.
+    tampered_missing_ref = copy.deepcopy(ersc_schema)
+    ro_contracts = tampered_missing_ref["$defs"]["ReadonlyContractRefs"]["properties"]["contracts"]
+    ro_contracts["allOf"] = [
+        clause
+        for clause in ro_contracts["allOf"]
+        if clause.get("contains", {}).get("properties", {}).get("contract_id", {}).get("const")
+        != verifier.CONTRACT_ID
+    ]
+    tampered_missing_ref_path = tmp_path / "ersc_missing_pqc_ref.schema.json"
+    tampered_missing_ref_path.write_text(
+        json.dumps(tampered_missing_ref, indent=2), encoding="utf-8"
+    )
+    proc_missing_ref = _run_cli_optimized(
+        "--ersc-schema",
+        str(tampered_missing_ref_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_missing_ref.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_missing_ref.stdout)["violations"]
+    }
+
+    # 3. Negativo B: deriva na data de corte 2028-01-01 em ProvenanceBinding falha fechado.
+    tampered_prov_cutoff = copy.deepcopy(ersc_schema)
+    tampered_prov_cutoff["$defs"]["ProvenanceBinding"]["properties"]["pqc_cutoff_date"]["const"] = (
+        "2099-01-01"
+    )
+    tampered_prov_path = tmp_path / "ersc_prov_cutoff_drift.schema.json"
+    tampered_prov_path.write_text(json.dumps(tampered_prov_cutoff, indent=2), encoding="utf-8")
+    proc_prov = _run_cli_optimized(
+        "--ersc-schema",
+        str(tampered_prov_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_prov.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_prov.stdout)["violations"]
+    }
+
+    # 4. Negativo C: deriva em AdkControls (ToolCallIntegrityPlugin alegando conformidade PQC) falha fechado.
+    tampered_adk = copy.deepcopy(ersc_schema)
+    tampered_adk["$defs"]["AdkControls"]["properties"][
+        "tool_call_integrity_plugin_satisfies_pqc_transition_policy"
+    ]["const"] = True
+    tampered_adk_path = tmp_path / "ersc_adk_pqc_tampered.schema.json"
+    tampered_adk_path.write_text(json.dumps(tampered_adk, indent=2), encoding="utf-8")
+    proc_adk = _run_cli_optimized(
+        "--ersc-schema",
+        str(tampered_adk_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_adk.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_adk.stdout)["violations"]
+    }
+
+    # 5. Negativo D: arquivo ERSC ausente falha fechado.
+    missing_ersc_path = tmp_path / "nonexistent_ersc.schema.json"
+    proc_missing_file = _run_cli_optimized(
+        "--ersc-schema",
+        str(missing_ersc_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_missing_file.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_missing_file.stdout)["violations"]
+    }
+
+    # 6. Negativo E: chamada direta com ersc_schema=None falha fechado.
+    direct_missing_ersc = verifier.validate_impacted_contract_references(
+        homologation_schema,
+        evidence_schema,
+        wss_doc,
+        wss_conformance_doc,
+        asi_conformance_schema,
+        None,
+    )
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        v.code for v in direct_missing_ersc
+    }
+
+    # 7. Autoteste sob python3 -O inclui e aprova as mutações negativas do consumidor ERSC.
+    proc_self_test = _run_cli_optimized("--self-test", "--json")
+    assert proc_self_test.returncode == 0, proc_self_test.stderr
+    self_test_payload = json.loads(proc_self_test.stdout)
+    assert self_test_payload["passed"] is True
+    case_ids = {case["case_id"]: case for case in self_test_payload["self_test_summary"]["cases"]}
+    for case_id in (
+        "negative_ersc_schema_missing_pqc_policy_ref",
+        "negative_ersc_schema_cutoff_date_drift",
+    ):
+        assert case_id in case_ids
+        assert case_ids[case_id]["passed"] is True
+        assert (
+            case_ids[case_id]["expected_code"] == verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING
+        )

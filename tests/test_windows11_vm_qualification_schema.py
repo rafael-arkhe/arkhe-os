@@ -1013,3 +1013,63 @@ def test_fail_closed_layer_rejects_line_breaks_and_degenerate_sha256_with_traili
     bad_key_payload["extra\r"] = "forbidden"
     key_errs = _validate_payload_fail_closed(bad_key_payload, root_validator)
     assert any("quebra de linha proibida" in err for err in key_errs)
+
+
+def test_sha256_fields_enforce_min_max_length_64_and_reject_trailing_newline() -> None:
+    """Draft202012Validator direto deve rejeitar `\"0\"*64 + \"\\n\"` (comprimento 65) nos 7 campos SHA-256."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+
+    # Checagem estrutural das 7 ocorrências de `^[0-9a-f]{64}$` e da conversão `oneOf` em W11-BR-09
+    sha_nodes: list[dict[str, Any]] = []
+
+    def _collect_sha_nodes(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("pattern") == "^[0-9a-f]{64}$":
+                sha_nodes.append(node)
+            for key, value in node.items():
+                if key == "x-arkhe-contract":
+                    continue
+                _collect_sha_nodes(value)
+        elif isinstance(node, list):
+            for item in node:
+                _collect_sha_nodes(item)
+
+    _collect_sha_nodes(schema)
+    assert len(sha_nodes) == 7, f"esperadas 7 ocorrências SHA-256, encontradas {len(sha_nodes)}"
+    for node in sha_nodes:
+        assert node.get("minLength") == 64, f"minLength=64 ausente em {node}"
+        assert node.get("maxLength") == 64, f"maxLength=64 ausente em {node}"
+
+    prereq_sha = schema["$defs"]["SurfaceApprovalRecordW11BR09"]["properties"][
+        "required_prerequisite_blockers"
+    ]["items"]["properties"]["evidence_sha256"]
+    assert "oneOf" in prereq_sha, "required_prerequisite_blockers[].evidence_sha256 deve usar oneOf"
+
+    digest_with_newline = ("0" * 64) + "\n"
+    root_validator = Draft202012Validator(schema, format_checker=_build_format_checker())
+
+    # EnvironmentLockW11BR0102: ubuntu_image.sha256 e dpkg_query_dump.dump_sha256
+    post_vm_base = _sample_environment_lock_pre_vm()
+    synthetic_digest = "0123456789abcdef" * 4
+    post_vm_base["environment_lock_status"] = "GENERATED_IN_DISPOSABLE_VM"
+    post_vm_base["ubuntu_image"]["sha256"] = synthetic_digest
+    post_vm_base["ubuntu_image"]["gpg_verification"]["status"] = "VERIFIED_IN_DISPOSABLE_VM"
+    post_vm_base["dpkg_query_dump"]["collection_status"] = "COLLECTED_IN_DISPOSABLE_VM"
+    post_vm_base["dpkg_query_dump"]["artifact_ref"] = "evidence/vm-001/dpkg-query.txt"
+    post_vm_base["dpkg_query_dump"]["dump_sha256"] = synthetic_digest
+
+    bad_img_sha = copy.deepcopy(post_vm_base)
+    bad_img_sha["ubuntu_image"]["sha256"] = digest_with_newline
+    with pytest.raises(ValidationError):
+        root_validator.validate(bad_img_sha)
+
+    bad_dump_sha = copy.deepcopy(post_vm_base)
+    bad_dump_sha["dpkg_query_dump"]["dump_sha256"] = digest_with_newline
+    with pytest.raises(ValidationError):
+        root_validator.validate(bad_dump_sha)
+
+    # SurfaceApprovalRecordW11BR09: required_prerequisite_blockers[].evidence_sha256
+    bad_prereq_sha = _sample_surface_approval_approved("E1-G")
+    bad_prereq_sha["required_prerequisite_blockers"][0]["evidence_sha256"] = digest_with_newline
+    with pytest.raises(ValidationError):
+        root_validator.validate(bad_prereq_sha)

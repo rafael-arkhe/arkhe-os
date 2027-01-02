@@ -113,6 +113,8 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         self.assertEqual(semantic_check["details"]["verified_schema_substrate_count"], 8)
         self.assertEqual(semantic_check["details"]["aaca_mapping_mode"], "READ_ONLY")
         self.assertEqual(semantic_check["details"]["aaca_target_loop_id"], "u9d5cRrs1Gw")
+        self.assertEqual(semantic_check["details"]["aaca_states_count"], 10)
+        self.assertEqual(semantic_check["details"]["aaca_correspondence_keys_count"], 6)
         self.assertGreater(semantic_check["details"]["resolved_immutable_refs_count"], 0)
 
         # Inventário fechado dos 8 schemas AGI-GO.
@@ -157,8 +159,17 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         summary = payload["self_test_summary"]
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
-        self.assertEqual(summary["cases_total"], 16)
+        self.assertEqual(summary["cases_total"], 24)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
+        case_ids = {item["case_id"]: item["passed"] for item in summary["cases"]}
+        self.assertTrue(case_ids.get("reject_b05_missing_required_artifact"))
+        self.assertTrue(case_ids.get("reject_aaca_correspondence_table_premature_homologation"))
+        self.assertTrue(case_ids.get("reject_b02_missing_required_artifact"))
+        self.assertTrue(case_ids.get("reject_b06_phase_gate_f0"))
+        self.assertTrue(case_ids.get("reject_invariant_threat_broken_traceability"))
+        self.assertTrue(case_ids.get("reject_aaca_correspondence_table_drift"))
+        self.assertTrue(case_ids.get("reject_schema_disallowed_line_break"))
+        self.assertTrue(case_ids.get("reject_matrix_disallowed_line_break_key"))
 
     def test_rejects_missing_and_extra_agi_go_schema(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -460,6 +471,112 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             containment_refs["AOS-AUTH-001"] = containment_refs["AOS-RECOVERY-001"]
             containment_path.write_text(json.dumps(containment_doc, indent=2), encoding="utf-8")
 
+        def mutate_b05_missing_required_artifact(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B05":
+                    entry["required_artifacts"] = [
+                        item
+                        for item in entry["required_artifacts"]
+                        if item != "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json"
+                    ]
+                    break
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_b02_missing_required_artifact(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B02":
+                    entry["required_artifacts"] = [
+                        item
+                        for item in entry["required_artifacts"]
+                        if item != "docs/contracts/AOS-AUTH-001.schema.json"
+                    ]
+                    break
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_b02_extra_and_b01_duplicate_required_artifact(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B01":
+                    entry["required_artifacts"].append("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
+                elif entry.get("id") == "AGI-GO-B02":
+                    entry["required_artifacts"].append("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_b01_duplicate_and_extra_required_artifact(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B01":
+                    entry["required_artifacts"].append("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
+                    entry["required_artifacts"].append("docs/contracts/AOS-AUTH-001.schema.json")
+                    break
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_b06_phase_gate_f0_and_b18_invalid(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B06":
+                    entry["phase_gate"] = "F0"
+                elif entry.get("id") == "AGI-GO-B18":
+                    entry["phase_gate"] = "F1"
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_invariant_and_threat_broken_traceability(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            doc["invariants"][0]["threat_ids"] = []
+            doc["invariants"][1]["module_ids"].append("M99")
+            doc["threats"][0]["invariant_ids"] = ["AGI-GO-I99"]
+            doc["threats"][1]["expected_evidence_artifact"] = ""
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_states_drift(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["aaca_states"] = doc["x-aos-contract"][
+                "aaca_epistemic_mapping"
+            ]["aaca_states"][:-1]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_correspondence_premature_homologation(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+                "EXPERIMENTALLY_VALIDATED"
+            ] = ["TESTED_PASS", "HOMOLOGATED"]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_correspondence_non_progressive_target(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+                "HYPOTHESIS"
+            ] = ["NOT_STARTED", "BLOCKED"]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_correspondence_missing_key(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            del doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+                "REPLICATED"
+            ]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_states_and_correspondence_table(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            mapping = doc["x-aos-contract"]["aaca_epistemic_mapping"]
+            mapping["aaca_states"] = mapping["aaca_states"][:-1]
+            mapping["non_progressive_aaca_states"] = ["BLOCKED"]
+            mapping["correspondence_table"]["SPECIFIED"] = ["HOMOLOGATED"]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
         cases = (
             (
                 "epistemic_label_enum_drift",
@@ -527,6 +644,72 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                 "IMMUTABLE_REF_UNRESOLVED",
                 "chave não canônica",
             ),
+            (
+                "b05_missing_required_artifact",
+                mutate_b05_missing_required_artifact,
+                "REQUIRED_ARTIFACT_MISSING",
+                "AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
+            ),
+            (
+                "b02_extra_and_b01_duplicate_required_artifact",
+                mutate_b02_extra_and_b01_duplicate_required_artifact,
+                "BLOCKER_INVENTORY_MISMATCH",
+                "artefato duplicado em required_artifacts",
+            ),
+            (
+                "aaca_states_drift",
+                mutate_aaca_states_drift,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "aaca_states",
+            ),
+            (
+                "aaca_correspondence_premature_homologation",
+                mutate_aaca_correspondence_premature_homologation,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "proíbe auto-homologação",
+            ),
+            (
+                "aaca_correspondence_non_progressive_target",
+                mutate_aaca_correspondence_non_progressive_target,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "não-progressivo",
+            ),
+            (
+                "aaca_correspondence_missing_key",
+                mutate_aaca_correspondence_missing_key,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "correspondence_table",
+            ),
+            (
+                "b02_missing_required_artifact",
+                mutate_b02_missing_required_artifact,
+                "REQUIRED_ARTIFACT_MISSING",
+                "omitido(s) de required_artifacts",
+            ),
+            (
+                "b01_duplicate_and_extra_required_artifact",
+                mutate_b01_duplicate_and_extra_required_artifact,
+                "BLOCKER_INVENTORY_MISMATCH",
+                "artefato duplicado em required_artifacts",
+            ),
+            (
+                "b06_phase_gate_f0_and_b18_invalid",
+                mutate_b06_phase_gate_f0_and_b18_invalid,
+                "BLOCKER_INVENTORY_MISMATCH",
+                "phase_gate pós-F0 inválido",
+            ),
+            (
+                "invariant_and_threat_broken_traceability",
+                mutate_invariant_and_threat_broken_traceability,
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                "invariants[AGI-GO-I01].threat_ids",
+            ),
+            (
+                "aaca_states_and_correspondence_table_drift",
+                mutate_aaca_states_and_correspondence_table,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "proíbe auto-homologação",
+            ),
         )
 
         for label, mutator, expected_code, expected_msg_fragment in cases:
@@ -545,6 +728,142 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                         any(expected_msg_fragment in v["message"] for v in payload["violations"]),
                         f"fragmento esperado {expected_msg_fragment!r} ausente em "
                         f"{payload['violations']!r}",
+                    )
+
+    def test_all_26_sha256_fields_reject_trailing_newline_under_draft202012_validator(
+        self,
+    ) -> None:
+        validator_cls = verifier.Draft202012Validator
+        self.assertIsNotNone(
+            validator_cls,
+            "jsonschema.Draft202012Validator é obrigatório para a guarda anti-regressão sha256",
+        )
+        valid_digest = "sha256:" + ("a" * 64)
+        trailing_newline_digest = valid_digest + "\n"
+        short_digest = "sha256:" + ("a" * 63)
+        long_digest = "sha256:" + ("a" * 65)
+
+        discovered: list[tuple[str, str, dict[str, object]]] = []
+
+        def collect(node: object, schema_rel: str, path: str) -> None:
+            if isinstance(node, dict):
+                if node.get("pattern") == "^sha256:[0-9a-f]{64}$":
+                    discovered.append((schema_rel, path, node))
+                for key, sub in node.items():
+                    collect(sub, schema_rel, f"{path}.{key}")
+            elif isinstance(node, list):
+                for idx, item in enumerate(node):
+                    collect(item, schema_rel, f"{path}[{idx}]")
+
+        for schema_rel in verifier.EXPECTED_AGI_GO_SCHEMAS:
+            doc = json.loads((REPO_ROOT / schema_rel).read_text(encoding="utf-8"))
+            collect(doc, schema_rel, "$")
+
+        self.assertEqual(
+            len(discovered),
+            26,
+            f"esperados exatamente 26 campos ^sha256:[0-9a-f]{{64}}$ nos 8 schemas AGI-GO, "
+            f"encontrados {len(discovered)}",
+        )
+
+        for schema_rel, field_path, field_schema in discovered:
+            with self.subTest(schema=schema_rel, field=field_path):
+                self.assertEqual(
+                    field_schema.get("minLength"),
+                    71,
+                    f"{schema_rel} ({field_path}): minLength deve ser 71",
+                )
+                self.assertEqual(
+                    field_schema.get("maxLength"),
+                    71,
+                    f"{schema_rel} ({field_path}): maxLength deve ser 71",
+                )
+                validator = validator_cls(field_schema)
+                self.assertTrue(
+                    validator.is_valid(valid_digest),
+                    f"{schema_rel} ({field_path}): digest canônico de 71 chars deve ser aceito",
+                )
+                self.assertFalse(
+                    validator.is_valid(trailing_newline_digest),
+                    f"{schema_rel} ({field_path}): digest com '\\n' final deve ser rejeitado",
+                )
+                self.assertFalse(
+                    validator.is_valid(short_digest),
+                    f"{schema_rel} ({field_path}): digest curto (70 chars) deve ser rejeitado",
+                )
+                self.assertFalse(
+                    validator.is_valid(long_digest),
+                    f"{schema_rel} ({field_path}): digest longo (72 chars) deve ser rejeitado",
+                )
+
+    def test_rejects_disallowed_line_breaks_in_schemas_matrix_and_keys(self) -> None:
+        # 1. Verificação direta do helper recursivo `_find_disallowed_line_break_paths`.
+        self.assertEqual(
+            verifier._find_disallowed_line_break_paths(
+                {
+                    "previous_artifact_digest": "sha256:" + ("a" * 64),
+                    "nested": [{"lineage_digest": "sha256:" + ("b" * 64)}],
+                }
+            ),
+            [],
+        )
+        direct_hits = verifier._find_disallowed_line_break_paths(
+            {
+                "previous_artifact_digest": "sha256:" + ("a" * 64) + "\n",
+                "nested": [{"lineage_digest": "sha256:" + ("b" * 64) + "\r\n"}],
+                "bad\rkey": "value",
+            }
+        )
+        self.assertIn("$.previous_artifact_digest", direct_hits)
+        self.assertIn("$.nested[0].lineage_digest", direct_hits)
+        self.assertIn("$.key['bad\\rkey']", direct_hits)
+
+        # 2. Verificação CLI fail-closed sob `python3 -O` para schemas, matriz e refs AOS.
+        def mutate_change_approval_value_lf(tmp_root: Path) -> None:
+            schema_path = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["previous_artifact_digest"]["description"] += "\n"
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_identity_lineage_value_crlf(tmp_root: Path) -> None:
+            schema_path = tmp_root / "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json"
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["lineage_digest"]["description"] += "\r\n"
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_matrix_key_lf(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            doc["extra\nkey"] = "forbidden"
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aos_ref_schema_key_cr(tmp_root: Path) -> None:
+            aos_path = tmp_root / "docs/contracts/AOS-AUTH-001.schema.json"
+            doc = json.loads(aos_path.read_text(encoding="utf-8"))
+            doc["bad\rkey"] = "forbidden"
+            aos_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        cases = (
+            ("change_approval_value_lf", mutate_change_approval_value_lf),
+            ("identity_lineage_value_crlf", mutate_identity_lineage_value_crlf),
+            ("matrix_key_lf", mutate_matrix_key_lf),
+            ("aos_ref_schema_key_cr", mutate_aos_ref_schema_key_cr),
+        )
+        for label, mutator in cases:
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_root = self._stage_clean_workspace(tmp_dir)
+                    mutator(tmp_root)
+                    proc = _run_cli_optimized("--repo-root", str(tmp_root), "--json")
+                    self.assertEqual(proc.returncode, 1, proc.stderr)
+                    payload = json.loads(proc.stdout)
+                    self.assertFalse(payload["passed"])
+                    self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+                    codes = {v["code"] for v in payload["violations"]}
+                    self.assertIn("SCHEMA_VALIDATION_FAILED", codes)
+                    self.assertTrue(
+                        any("quebra de linha" in v["message"] for v in payload["violations"]),
+                        f"mensagem de quebra de linha ausente em {payload['violations']!r}",
                     )
 
     def test_contracts_guard_workflow_wires_verifier_and_unittest_suite(self) -> None:

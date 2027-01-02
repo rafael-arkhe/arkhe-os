@@ -1027,23 +1027,27 @@ def validate_bridge_parity(
                 )
 
         asfc_locks = asfc_ref.get("epistemic_locks")
+        expected_schema_locks = (
+            asfc_x_arkhe.get("epistemic_locks") if isinstance(asfc_x_arkhe, dict) else None
+        )
         if (
             not isinstance(asfc_locks, dict)
             or asfc_locks.get("epistemic_status") != "SPECIFIED_DRAFT"
             or asfc_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
             or asfc_locks.get("FORMAL_VERIFICATION") != "NOT_PERFORMED"
-            or asfc_locks.get("IMPLEMENTATION") != "IMPLEMENTATION_NOT_AUTHORIZED"
+            or asfc_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED"
             or asfc_locks.get("FREEZE") != "NOT_AUTHORIZED"
+            or (isinstance(expected_schema_locks, dict) and asfc_locks != expected_schema_locks)
         ):
             violations.append(
                 SptTxnViolation(
                     AND_SPT_BRIDGE_PARITY_MISMATCH,
                     "/aos_asfc_serialization_fencing_ref/epistemic_locks",
                     "epistemic_locks em aos_asfc_serialization_fencing_ref deve preservar "
-                    "epistemic_status=SPECIFIED_DRAFT, "
+                    "paridade literal com ASFC-v0.1 (epistemic_status=SPECIFIED_DRAFT, "
                     "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, "
                     "FORMAL_VERIFICATION=NOT_PERFORMED, "
-                    "IMPLEMENTATION=IMPLEMENTATION_NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED",
+                    "IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED)",
                 )
             )
 
@@ -1068,29 +1072,43 @@ def _classify_schema_validation_error(err: Any) -> str:
     return AND_SPT_SCHEMA_ERROR
 
 
-def _reject_newline_control_chars_in_strings(
+def _contains_line_break(value: Any) -> bool:
+    return isinstance(value, str) and ("\n" in value or "\r" in value)
+
+
+def _contains_c0_control_char(value: Any) -> bool:
+    return isinstance(value, str) and any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _reject_newlines_in_payload_strings(
     node: Any,
-    pointer: str,
+    path_parts: tuple[Any, ...],
     violations: list[SptTxnViolation],
 ) -> None:
-    """Rejeita fail-closed caracteres '\\n' ou '\\r' em qualquer campo escalar textual."""
+    """Rejeita fail-closed caracteres de controle C0 (0x00..0x1f e 0x7f, incluindo \\n/\\r) em escalares textuais."""
     if isinstance(node, str):
-        if "\n" in node or "\r" in node:
+        if _contains_line_break(node):
             violations.append(
                 SptTxnViolation(
                     AND_SPT_SCHEMA_ERROR,
-                    pointer or "/",
-                    "caractere de quebra de linha (\\n/\\r) proibido em campo textual escalar (fail-closed)",
+                    _format_json_pointer(path_parts),
+                    "quebra de linha (\\n ou \\r) proibida em campo escalar textual do payload SPT-Txn (fail-closed)",
+                )
+            )
+        elif _contains_c0_control_char(node):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_SCHEMA_ERROR,
+                    _format_json_pointer(path_parts),
+                    "caractere de controle C0 (0x00..0x1f ou 0x7f) proibido em campo escalar textual do payload SPT-Txn (fail-closed)",
                 )
             )
     elif isinstance(node, dict):
         for key, value in node.items():
-            child_pointer = f"{pointer}/{key}" if pointer else f"/{key}"
-            _reject_newline_control_chars_in_strings(value, child_pointer, violations)
+            _reject_newlines_in_payload_strings(value, (*path_parts, key), violations)
     elif isinstance(node, list):
         for idx, item in enumerate(node):
-            child_pointer = f"{pointer}/{idx}" if pointer else f"/{idx}"
-            _reject_newline_control_chars_in_strings(item, child_pointer, violations)
+            _reject_newlines_in_payload_strings(item, (*path_parts, idx), violations)
 
 
 def _validate_payload_structural_fallback(
@@ -1098,8 +1116,6 @@ def _validate_payload_structural_fallback(
     violations: list[SptTxnViolation],
 ) -> None:
     """Checagens estruturais puras em Python (garante fail-closed mesmo sem jsonschema)."""
-    _reject_newline_control_chars_in_strings(payload, "", violations)
-
     unknown_root = sorted(set(payload.keys()) - ROOT_ALLOWED_KEYS)
     for key in unknown_root:
         violations.append(
@@ -1260,6 +1276,33 @@ def _validate_payload_semantics(
     depth = payload.get("delegation_depth")
     max_depth = payload.get("max_delegation_depth")
     parent_cap = payload.get("parent_capability_id")
+    capability_id = payload.get("capability_id")
+    delegable = payload.get("delegable")
+    if (
+        isinstance(parent_cap, str)
+        and isinstance(capability_id, str)
+        and (
+            parent_cap == capability_id
+            or (bool(parent_cap.strip()) and parent_cap.strip() == capability_id.strip())
+        )
+    ):
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_DELEGATION_DEPTH_EXCEEDED,
+                "/parent_capability_id",
+                "ciclo de auto-delegação proibido (ID-I03/AND-ID-I05): "
+                "parent_capability_id não pode ser igual a capability_id",
+            )
+        )
+    if delegable is True and _is_strict_int(max_depth) and max_depth == 0:
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_DELEGATION_DEPTH_EXCEEDED,
+                "/max_delegation_depth",
+                "contradição de delegação proibida: delegable == true exige "
+                "max_delegation_depth >= 1 (obtido 0)",
+            )
+        )
     if not (_is_strict_int(depth) and _is_strict_int(max_depth)):
         violations.append(
             SptTxnViolation(
@@ -1356,8 +1399,9 @@ def _validate_payload_semantics(
     # 5. Rejeição fail-closed de arguments_digest degenerado (all-zero), nonce all-zero e
     #    contradição semântica decision == "ALLOW" com denial_reason não nulo
     arguments_digest = payload.get("arguments_digest")
-    if isinstance(arguments_digest, str) and (
-        arguments_digest.strip().lower() == f"sha256:{'0' * 64}"
+    if (
+        isinstance(arguments_digest, str)
+        and arguments_digest.strip().lower() == f"sha256:{'0' * 64}"
     ):
         violations.append(
             SptTxnViolation(
@@ -1369,8 +1413,8 @@ def _validate_payload_semantics(
 
     nonce = payload.get("nonce")
     if isinstance(nonce, str):
-        nonce_stripped = nonce.strip()
-        if bool(nonce_stripped) and set(nonce_stripped) == {"0"}:
+        stripped_nonce = nonce.strip()
+        if bool(stripped_nonce) and set(stripped_nonce) == {"0"}:
             violations.append(
                 SptTxnViolation(
                     AND_SPT_SCHEMA_ERROR,
@@ -1427,6 +1471,9 @@ def verify_payload_dict(
             repo_root=repo_root,
         )
     )
+
+    # Guarda fail-closed de quebras de linha (\n/\r) antes e independentemente do Draft202012Validator
+    _reject_newlines_in_payload_strings(payload, (), violations)
 
     if _HAS_JSONSCHEMA and Draft202012Validator is not None:
         validator = Draft202012Validator(spt_schema)
@@ -1885,6 +1932,26 @@ def run_self_test(
         )
     )
 
+    # 12c. Negativo 10c: deriva literal de epistemic_locks.IMPLEMENTATION em aos_asfc_serialization_fencing_ref
+    drifted_asfc_lock_bridge = copy.deepcopy(bridge_mapping)
+    drifted_asfc_lock_bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"][
+        "IMPLEMENTATION"
+    ] = "IMPLEMENTATION_NOT_AUTHORIZED"
+    n10c_ok, n10c_codes = _run_payload_case(
+        _sample_valid_spt_payload(algorithm="ML-DSA-65", with_pqc_compliance=True),
+        eval_date="2028-01-01",
+        bridge_override=drifted_asfc_lock_bridge,
+    )
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_asfc_v01_epistemic_lock_drift",
+            expected_valid=False,
+            expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
+            observed_valid=n10c_ok,
+            observed_codes=n10c_codes,
+        )
+    )
+
     # 13. Negativo 11: arguments_digest degenerado (all-zero SHA-256)
     bad_zero_digest = _sample_valid_spt_payload()
     bad_zero_digest["arguments_digest"] = f"sha256:{'0' * 64}"
@@ -1928,13 +1995,13 @@ def run_self_test(
         )
     )
 
-    # 16. Negativo 14: bypass de arguments_digest all-zero com '\n' final
-    bad_zero_digest_nl = _sample_valid_spt_payload()
-    bad_zero_digest_nl["arguments_digest"] = f"sha256:{'0' * 64}\n"
-    n14_ok, n14_codes = _run_payload_case(bad_zero_digest_nl, eval_date="2027-12-31")
+    # 16. Negativo 14: arguments_digest com quebra de linha final (\n)
+    bad_nl_digest = _sample_valid_spt_payload()
+    bad_nl_digest["arguments_digest"] = f"sha256:{'a' * 64}\n"
+    n14_ok, n14_codes = _run_payload_case(bad_nl_digest, eval_date="2027-12-31")
     vectors.append(
         _evaluate_self_test_vector(
-            name="negative_trailing_newline_all_zero_arguments_digest",
+            name="negative_trailing_newline_arguments_digest",
             expected_valid=False,
             expected_codes=(AND_SPT_SCHEMA_ERROR,),
             observed_valid=n14_ok,
@@ -1942,13 +2009,13 @@ def run_self_test(
         )
     )
 
-    # 17. Negativo 15: bypass de nonce all-zero com '\n' final
-    bad_zero_nonce_nl = _sample_valid_spt_payload()
-    bad_zero_nonce_nl["nonce"] = f"{'0' * 32}\n"
-    n15_ok, n15_codes = _run_payload_case(bad_zero_nonce_nl, eval_date="2027-12-31")
+    # 17. Negativo 15: arguments_digest all-zero com quebra de linha final (\n)
+    bad_zero_nl_digest = _sample_valid_spt_payload()
+    bad_zero_nl_digest["arguments_digest"] = f"sha256:{'0' * 64}\n"
+    n15_ok, n15_codes = _run_payload_case(bad_zero_nl_digest, eval_date="2027-12-31")
     vectors.append(
         _evaluate_self_test_vector(
-            name="negative_trailing_newline_all_zero_nonce",
+            name="negative_trailing_newline_all_zero_arguments_digest",
             expected_valid=False,
             expected_codes=(AND_SPT_SCHEMA_ERROR,),
             observed_valid=n15_ok,
@@ -1956,17 +2023,93 @@ def run_self_test(
         )
     )
 
-    # 18. Negativo 16: '\r' / '\n' em campo escalar textual
+    # 18. Negativo 16: nonce com quebra de linha final (\n)
+    bad_nl_nonce = _sample_valid_spt_payload()
+    bad_nl_nonce["nonce"] = "0123456789abcdef0123456789abcdef\n"
+    n16_ok, n16_codes = _run_payload_case(bad_nl_nonce, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_trailing_newline_nonce",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n16_ok,
+            observed_codes=n16_codes,
+        )
+    )
+
+    # 19. Negativo 17: nonce all-zero com quebra de linha final (\n)
+    bad_zero_nl_nonce = _sample_valid_spt_payload()
+    bad_zero_nl_nonce["nonce"] = ("0" * 32) + "\n"
+    n17_ok, n17_codes = _run_payload_case(bad_zero_nl_nonce, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_trailing_newline_all_zero_nonce",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n17_ok,
+            observed_codes=n17_codes,
+        )
+    )
+
+    # 20. Negativo 18: '\r' / '\n' em campo escalar textual
     bad_scalar_crlf = _sample_valid_spt_payload()
     bad_scalar_crlf["spt_txn_id"] = "spt-txn-0196f0a2-7c4d-7000-8000-000000000001\r\n"
-    n16_ok, n16_codes = _run_payload_case(bad_scalar_crlf, eval_date="2027-12-31")
+    n18_ok, n18_codes = _run_payload_case(bad_scalar_crlf, eval_date="2027-12-31")
     vectors.append(
         _evaluate_self_test_vector(
             name="negative_crlf_in_textual_scalar_field",
             expected_valid=False,
             expected_codes=(AND_SPT_SCHEMA_ERROR,),
-            observed_valid=n16_ok,
-            observed_codes=n16_codes,
+            observed_valid=n18_ok,
+            observed_codes=n18_codes,
+        )
+    )
+
+    # 21. Negativo 19: ciclo de auto-delegação (parent_capability_id == capability_id)
+    bad_self_deleg = _sample_valid_spt_payload()
+    bad_self_deleg["delegable"] = True
+    bad_self_deleg["delegation_depth"] = 1
+    bad_self_deleg["max_delegation_depth"] = 2
+    bad_self_deleg["parent_capability_id"] = bad_self_deleg["capability_id"]
+    n19_ok, n19_codes = _run_payload_case(bad_self_deleg, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_self_delegation_cycle",
+            expected_valid=False,
+            expected_codes=(AND_SPT_DELEGATION_DEPTH_EXCEEDED,),
+            observed_valid=n19_ok,
+            observed_codes=n19_codes,
+        )
+    )
+
+    # 22. Negativo 20: contradição delegable=True com max_delegation_depth=0
+    bad_deleg_zero = _sample_valid_spt_payload()
+    bad_deleg_zero["delegable"] = True
+    bad_deleg_zero["delegation_depth"] = 0
+    bad_deleg_zero["max_delegation_depth"] = 0
+    bad_deleg_zero["parent_capability_id"] = None
+    n20_ok, n20_codes = _run_payload_case(bad_deleg_zero, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_delegable_with_zero_max_depth",
+            expected_valid=False,
+            expected_codes=(AND_SPT_DELEGATION_DEPTH_EXCEEDED,),
+            observed_valid=n20_ok,
+            observed_codes=n20_codes,
+        )
+    )
+
+    # 23. Negativo 21: caractere de controle C0 (\x00 / \x1b) em campo escalar textual
+    bad_c0_scalar = _sample_valid_spt_payload()
+    bad_c0_scalar["capability_id"] = "cap-android17-net-egress-001\x00"
+    n21_ok, n21_codes = _run_payload_case(bad_c0_scalar, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_c0_control_char_in_scalar",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n21_ok,
+            observed_codes=n21_codes,
         )
     )
     self_test_violations: list[SptTxnViolation] = []

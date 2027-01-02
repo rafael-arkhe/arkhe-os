@@ -2003,3 +2003,49 @@ def test_full_kdoc_01_to_16_parity_with_unified_source_tree_and_disk_paths(tmp_p
     reg_copy_drop.write_text(json.dumps(reg_data_drop, indent=2), encoding="utf-8")
     with pytest.raises(ValueError, match="kdoc_foundation deve conter exatamente 8 entradas"):
         validate_kernel_open_decisions_register(dropped_dir)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_kernel_decisions_gate_rejects_trailing_newline_and_control_chars_fail_closed(
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em sha256, record_digest e timestamp."""
+    import sys
+
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import verify_kernel_decisions_gate as kd_gate
+
+    schema, _, _ = kd_gate.load_strict_json_file(
+        REPO_ROOT / "docs/contracts/ARKHE-OS-KERNEL-DECISION-RECORD-v0.1.schema.json"
+    )
+    reg_path = REPO_ROOT / REGISTER_REL_PATH
+    register_data, raw_register_text, _ = kd_gate.load_strict_json_file(reg_path)
+    _, tuple_map, _ = kd_gate.validate_open_decisions_register(
+        register_data, raw_register_text, require_all_pending=True
+    )
+
+    # 1. evidence_artifacts[0].sha256 com caractere de controle.
+    rec_ev = kd_gate.build_synthetic_valid_record(status="APPROVED")
+    rec_ev["evidence_artifacts"][0]["sha256"] = (
+        f"{rec_ev['evidence_artifacts'][0]['sha256']}{suffix}"
+    )
+    v_ev, _ = kd_gate.validate_decision_record(
+        rec_ev, schema, tuple_map, any_register_decision_pending=True
+    )
+    if not any(v.code == "INVALID_EVIDENCE_DIGEST" for v in v_ev):
+        raise AssertionError(
+            f"evidence_artifacts[0].sha256 com {suffix!r} deve falhar com INVALID_EVIDENCE_DIGEST"
+        )
+
+    # 2. record_digest com caractere de controle.
+    rec_dig = kd_gate.build_synthetic_valid_record(status="APPROVED")
+    rec_dig["record_digest"] = f"{rec_dig['record_digest']}{suffix}"
+    v_dig, _ = kd_gate.validate_decision_record(
+        rec_dig, schema, tuple_map, any_register_decision_pending=True
+    )
+    if not any(v.code == "SCHEMA_VALIDATION_FAILED" for v in v_dig):
+        raise AssertionError(
+            f"record_digest com {suffix!r} deve falhar com SCHEMA_VALIDATION_FAILED"
+        )

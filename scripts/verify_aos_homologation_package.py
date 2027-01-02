@@ -142,7 +142,45 @@ EXPECTED_X_AOS_LISTS: dict[str, tuple[str, ...]] = {
     "pqc_signature_profiles": PQC_CLOSED_SIGNATURE_PROFILES,
 }
 
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+CODE_READ_ONLY_CONTRACT_REF_INVALID = "READ_ONLY_CONTRACT_REF_INVALID"
+EXPECTED_READ_ONLY_CONTRACT_REFERENCES: tuple[dict[str, Any], ...] = (
+    {
+        "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+        "short_id": "ASFC-v0.1",
+        "delta_id": "RA-01.2",
+        "version": "0.1.0",
+        "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+        "schema_id": (
+            "https://arkhe.computer/schemas/aos/v0.1/"
+            "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+        ),
+        "relation": "READ_ONLY_REFERENCE",
+        "target_gate_g0_path": (
+            "x-arkhe-contract",
+            "ra_01_2_traceability_matrix",
+            "gate_g0_mutation_allowed",
+        ),
+    },
+    {
+        "contract_id": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1",
+        "short_id": "ERSC-v0.1",
+        "version": "0.1.0",
+        "delta_id": None,
+        "schema_path": "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
+        "schema_id": (
+            "https://arkhe.computer/schemas/aos/v0.1/"
+            "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json"
+        ),
+        "relation": "READ_ONLY_REFERENCE",
+        "target_gate_g0_path": (
+            "x-arkhe-contract",
+            "readonly_contract_refs",
+            "gate_g0_mutation_allowed",
+        ),
+    },
+)
+
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 
 AGI_GO_MATRIX_REL = agi_go_f0_ssot.ADVERSARIAL_MATRIX_REL
 AGI_GO_F0_SCHEMAS: tuple[str, ...] = agi_go_f0_ssot.EXPECTED_AGI_GO_SCHEMAS
@@ -267,12 +305,20 @@ class VerificationReport:
         return payload
 
 
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
 def _is_non_empty_str(value: Any) -> bool:
-    return isinstance(value, str) and bool(value.strip())
+    return isinstance(value, str) and bool(value.strip()) and not _contains_control_chars(value)
 
 
 def _is_valid_sha256_prefixed(value: Any) -> bool:
-    return isinstance(value, str) and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    return (
+        isinstance(value, str)
+        and not _contains_control_chars(value)
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    )
 
 
 def _reject_non_finite_constant(token: str) -> Any:
@@ -384,7 +430,216 @@ def _check_all_object_nodes_closed(
             _check_all_object_nodes_closed(item, f"{pointer}/{idx}", violations)
 
 
-def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
+def _extract_nested_value(mapping: dict[str, Any], path: tuple[str, ...]) -> Any:
+    current: Any = mapping
+    for key in path:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current
+
+
+def validate_read_only_contract_references(
+    schema: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+) -> list[Violation]:
+    """Valida em modo fail-closed `x-aos-contract.read_only_contract_references` (`ASFC-v0.1`, `ERSC-v0.1`)."""
+    violations: list[Violation] = []
+    meta = schema.get("x-aos-contract")
+    if not isinstance(meta, dict):
+        return violations
+
+    ro_refs = meta.get("read_only_contract_references")
+    if not isinstance(ro_refs, dict):
+        violations.append(
+            Violation(
+                CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                "bloco obrigatório x-aos-contract.read_only_contract_references ausente ou inválido",
+            )
+        )
+        return violations
+
+    if ro_refs.get("gate_g0_mutation_allowed") is not False:
+        violations.append(
+            Violation(
+                CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                "x-aos-contract.read_only_contract_references.gate_g0_mutation_allowed deve ser false",
+            )
+        )
+
+    raw_contracts = ro_refs.get("contracts")
+    if not isinstance(raw_contracts, list) or len(raw_contracts) != len(
+        EXPECTED_READ_ONLY_CONTRACT_REFERENCES
+    ):
+        violations.append(
+            Violation(
+                CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                "x-aos-contract.read_only_contract_references.contracts deve listar exatamente "
+                f"{len(EXPECTED_READ_ONLY_CONTRACT_REFERENCES)} referências somente-leitura "
+                "(ASFC-v0.1 e ERSC-v0.1)",
+            )
+        )
+        return violations
+
+    entries_by_id: dict[str, dict[str, Any]] = {}
+    for idx, entry in enumerate(raw_contracts):
+        if not isinstance(entry, dict):
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"read_only_contract_references.contracts[{idx}] deve ser um objeto JSON",
+                )
+            )
+            continue
+        cid = entry.get("contract_id")
+        if not isinstance(cid, str) or not cid:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"read_only_contract_references.contracts[{idx}].contract_id ausente ou inválido",
+                )
+            )
+            continue
+        if cid in entries_by_id:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"contract_id duplicado em read_only_contract_references: {cid!r}",
+                )
+            )
+            continue
+        entries_by_id[cid] = entry
+
+    effective_root = (
+        repo_root.resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
+    )
+
+    for expected in EXPECTED_READ_ONLY_CONTRACT_REFERENCES:
+        cid = expected["contract_id"]
+        entry = entries_by_id.get(cid)
+        if entry is None:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"referência somente-leitura obrigatória ausente para {cid!r}",
+                )
+            )
+            continue
+
+        for scalar_key in ("short_id", "version", "schema_path", "schema_id", "relation"):
+            if entry.get(scalar_key) != expected[scalar_key]:
+                violations.append(
+                    Violation(
+                        CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                        f"read_only_contract_references[{cid}].{scalar_key} divergente: "
+                        f"esperado {expected[scalar_key]!r}, obtido {entry.get(scalar_key)!r}",
+                    )
+                )
+
+        if expected["delta_id"] is not None and entry.get("delta_id") != expected["delta_id"]:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"read_only_contract_references[{cid}].delta_id divergente: "
+                    f"esperado {expected['delta_id']!r}, obtido {entry.get('delta_id')!r}",
+                )
+            )
+
+        if entry.get("gate_g0_mutation_allowed") is not False:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"read_only_contract_references[{cid}].gate_g0_mutation_allowed deve ser false",
+                )
+            )
+
+        declared_rel_path = entry.get("schema_path")
+        if not isinstance(declared_rel_path, str) or not declared_rel_path:
+            continue
+        target_path = effective_root / declared_rel_path
+        if not target_path.is_file():
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"arquivo de schema referenciado ausente em disco: {declared_rel_path!r}",
+                )
+            )
+            continue
+
+        try:
+            target_schema, _ = load_strict_json_file(target_path)
+        except HomologationVerifierError as exc:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"falha ao carregar schema referenciado {declared_rel_path!r}: {exc}",
+                )
+            )
+            continue
+
+        if target_schema.get("$id") != expected["schema_id"]:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"$id divergente no schema alvo {declared_rel_path!r}: "
+                    f"esperado {expected['schema_id']!r}, obtido {target_schema.get('$id')!r}",
+                )
+            )
+
+        target_meta = target_schema.get("x-arkhe-contract")
+        if not isinstance(target_meta, dict):
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"bloco x-arkhe-contract ausente no schema alvo {declared_rel_path!r}",
+                )
+            )
+            continue
+
+        if target_meta.get("contract_id") != cid:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"contract_id divergente no schema alvo {declared_rel_path!r}: "
+                    f"esperado {cid!r}, obtido {target_meta.get('contract_id')!r}",
+                )
+            )
+        if target_meta.get("short_id") != expected["short_id"]:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"short_id divergente no schema alvo {declared_rel_path!r}: "
+                    f"esperado {expected['short_id']!r}, obtido {target_meta.get('short_id')!r}",
+                )
+            )
+        if target_meta.get("version") != expected["version"]:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"versão divergente no schema alvo {declared_rel_path!r}: "
+                    f"esperado {expected['version']!r}, obtido {target_meta.get('version')!r}",
+                )
+            )
+
+        target_gate_g0 = _extract_nested_value(target_schema, expected["target_gate_g0_path"])
+        if target_gate_g0 is not False:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"schema alvo {declared_rel_path!r} deve fixar gate_g0_mutation_allowed=false "
+                    f"(obtido {target_gate_g0!r})",
+                )
+            )
+
+    return violations
+
+
+def validate_schema_contract(
+    schema: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+) -> list[Violation]:
     """Valida fechamento Draft 2020-12 e metadados normativos `x-aos-contract`."""
     violations: list[Violation] = []
 
@@ -445,6 +700,8 @@ def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
                 )
             )
 
+    violations.extend(validate_read_only_contract_references(schema, repo_root=repo_root))
+
     return violations
 
 
@@ -495,9 +752,10 @@ def verify_homologation_report(
     *,
     schema_path: str,
     schema_sha256: str,
+    repo_root: Path | None = None,
 ) -> VerificationReport:
     """Valida um envelope `HOMOLOGATION-REPORT` contra o schema e regras semânticas fail-closed."""
-    violations: list[Violation] = list(validate_schema_contract(schema))
+    violations: list[Violation] = list(validate_schema_contract(schema, repo_root=repo_root))
 
     validator = Draft202012Validator(schema)
     schema_errors = sorted(
@@ -527,13 +785,22 @@ def verify_homologation_report(
             )
         )
 
-    # 2. Digest canônico do envelope.
+    # 2. Identificador de relatório e digest canônico do envelope (sem caracteres de controle).
+    report_id = report.get("report_id")
+    if not _is_non_empty_str(report_id):
+        violations.append(
+            Violation(
+                "SCHEMA_VALIDATION_FAILED",
+                "report_id deve ser string não vazia em linha única sem caracteres de controle",
+            )
+        )
+
     report_digest = report.get("report_digest")
     if not _is_valid_sha256_prefixed(report_digest):
         violations.append(
             Violation(
                 "MISSING_EVIDENCE_SHA256",
-                "report_digest deve obedecer ao formato canônico ^sha256:[0-9a-f]{64}$",
+                r"report_digest deve obedecer ao formato canônico \Asha256:[0-9a-f]{64}\Z sem caracteres de controle",
             )
         )
 
@@ -556,7 +823,28 @@ def verify_homologation_report(
             )
         exec_id = indep.get("executor_identity")
         verifier_id = indep.get("verifier_identity")
-        if _is_non_empty_str(exec_id) and _is_non_empty_str(verifier_id):
+        if not _is_non_empty_str(exec_id):
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    "independent_verification.executor_identity deve ser string não vazia "
+                    "em linha única sem caracteres de controle",
+                )
+            )
+        if not _is_non_empty_str(verifier_id):
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    "independent_verification.verifier_identity deve ser string não vazia "
+                    "em linha única sem caracteres de controle",
+                )
+            )
+        if (
+            isinstance(exec_id, str)
+            and bool(exec_id.strip())
+            and isinstance(verifier_id, str)
+            and bool(verifier_id.strip())
+        ):
             if exec_id.strip().casefold() == verifier_id.strip().casefold():
                 violations.append(
                     Violation(
@@ -565,6 +853,15 @@ def verify_homologation_report(
                         "verifier_identity deve diferir de executor_identity",
                     )
                 )
+        ev_bundle_sha = indep.get("evidence_bundle_sha256")
+        if ev_bundle_sha is not None and not _is_valid_sha256_prefixed(ev_bundle_sha):
+            violations.append(
+                Violation(
+                    "MISSING_EVIDENCE_SHA256",
+                    "independent_verification.evidence_bundle_sha256 deve obedecer ao formato "
+                    r"canônico \Asha256:[0-9a-f]{64}\Z sem caracteres de controle",
+                )
+            )
         repro_status = indep.get("reproduction_status")
         g12_sep = indep.get("g12_identity_separation_verified")
         if repro_status == "INDEPENDENTLY_REPRODUCED" and g12_sep is not True:
@@ -608,6 +905,15 @@ def verify_homologation_report(
                     f"literal {PREF_PEI_DISCLAIMER!r}",
                 )
             )
+        hom_ref = epistemic.get("homologation_report_ref")
+        if hom_ref is not None and not _is_non_empty_str(hom_ref):
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    "epistemic_boundaries.homologation_report_ref não pode conter caracteres "
+                    "de controle ou ser vazio",
+                )
+            )
     else:
         violations.append(
             Violation(
@@ -648,8 +954,17 @@ def verify_homologation_report(
                 )
             else:
                 seen_gates.add(gid)
+            gate_ev_sha = item.get("evidence_sha256")
+            if gate_ev_sha is not None and not _is_valid_sha256_prefixed(gate_ev_sha):
+                violations.append(
+                    Violation(
+                        "MISSING_EVIDENCE_SHA256",
+                        f"gate {gid!r} declara evidence_sha256 inválido ou com caractere de "
+                        "controle",
+                    )
+                )
             if item.get("status") == "VERIFIED_IN_SCOPE" and not _is_valid_sha256_prefixed(
-                item.get("evidence_sha256")
+                gate_ev_sha
             ):
                 violations.append(
                     Violation(
@@ -705,8 +1020,17 @@ def verify_homologation_report(
                 )
             else:
                 seen_criteria.add(cid)
+            ac_ev_sha = item.get("evidence_sha256")
+            if ac_ev_sha is not None and not _is_valid_sha256_prefixed(ac_ev_sha):
+                violations.append(
+                    Violation(
+                        "MISSING_EVIDENCE_SHA256",
+                        f"critério {cid!r} declara evidence_sha256 inválido ou com caractere de "
+                        "controle",
+                    )
+                )
             if item.get("status") == "VERIFIED_IN_SCOPE" and not _is_valid_sha256_prefixed(
-                item.get("evidence_sha256")
+                ac_ev_sha
             ):
                 violations.append(
                     Violation(
@@ -987,10 +1311,14 @@ def verify_homologation_report(
     )
 
 
-def verify_schema_file(schema_path: Path) -> VerificationReport:
+def verify_schema_file(
+    schema_path: Path,
+    *,
+    repo_root: Path | None = None,
+) -> VerificationReport:
     """Valida apenas o schema fechado Draft 2020-12 do pacote de homologação."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
-    violations = _dedupe_and_sort_violations(validate_schema_contract(schema))
+    violations = _dedupe_and_sort_violations(validate_schema_contract(schema, repo_root=repo_root))
     passed = len(violations) == 0
     return VerificationReport(
         mode="schema_only",
@@ -1002,7 +1330,12 @@ def verify_schema_file(schema_path: Path) -> VerificationReport:
     )
 
 
-def verify_report_file(report_path: Path, schema_path: Path) -> VerificationReport:
+def verify_report_file(
+    report_path: Path,
+    schema_path: Path,
+    *,
+    repo_root: Path | None = None,
+) -> VerificationReport:
     """Carrega e valida um arquivo JSON de envelope `HOMOLOGATION-REPORT`."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     report, _ = load_strict_json_file(report_path)
@@ -1011,6 +1344,7 @@ def verify_report_file(report_path: Path, schema_path: Path) -> VerificationRepo
         report,
         schema_path=schema_path.as_posix(),
         schema_sha256=schema_sha256,
+        repo_root=repo_root,
     )
 
 
@@ -1184,6 +1518,19 @@ def _make_self_test_cases() -> tuple[
     def _forbidden_substrate(doc: dict[str, Any]) -> None:
         doc["substrate"] = "Kernel Arkhe"
 
+    def _report_id_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["report_id"] = doc["report_id"] + "\n"
+
+    def _executor_identity_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["independent_verification"]["executor_identity"] = (
+            doc["independent_verification"]["executor_identity"] + "\n"
+        )
+
+    def _verifier_identity_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["independent_verification"]["verifier_identity"] = (
+            doc["independent_verification"]["verifier_identity"] + "\n"
+        )
+
     def _pqc_ed25519_pre_cutoff(doc: dict[str, Any]) -> None:
         doc["pqc_policy_compliance"]["signature_profile"] = "ED25519"
         doc["pqc_policy_compliance"]["evaluated_date"] = pqc_policy.ED25519_DEPRECATED_UNTIL
@@ -1211,6 +1558,9 @@ def _make_self_test_cases() -> tuple[
         doc["pqc_policy_compliance"]["legacy_provenance"] = None
         doc["pqc_policy_compliance"]["policy_verdict"] = "ALLOW"
         doc["pqc_policy_compliance"]["rejection_code"] = None
+
+    def _trailing_nl_report_digest(doc: dict[str, Any]) -> None:
+        doc["report_digest"] = f"{doc['report_digest']}\n"
 
     return (
         ("positive_draft_report", False, True, None, _noop),
@@ -1352,13 +1702,42 @@ def _make_self_test_cases() -> tuple[
             pqc_policy.CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
             _pqc_ed25519_verify_post_cutoff_no_provenance,
         ),
+        (
+            "negative_trailing_newline_report_digest",
+            True,
+            False,
+            "MISSING_EVIDENCE_SHA256",
+            _trailing_nl_report_digest,
+        ),
+        (
+            "negative_report_id_trailing_newline",
+            True,
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _report_id_trailing_newline,
+        ),
+        (
+            "negative_executor_identity_trailing_newline",
+            True,
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _executor_identity_trailing_newline,
+        ),
+        (
+            "negative_verifier_identity_trailing_newline",
+            True,
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _verifier_identity_trailing_newline,
+        ),
     )
 
 
 def run_self_test(schema_path: Path, *, repo_root: Path | None = None) -> VerificationReport:
     """Executa autoteste determinístico offline e fail-closed sem uso de `assert`."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
-    violations = list(validate_schema_contract(schema))
+    effective_root = repo_root if repo_root is not None else schema_path.resolve().parents[2]
+    violations = list(validate_schema_contract(schema, repo_root=effective_root))
     if violations:
         sorted_violations = _dedupe_and_sort_violations(violations)
         return VerificationReport(
@@ -1394,6 +1773,7 @@ def run_self_test(schema_path: Path, *, repo_root: Path | None = None) -> Verifi
             candidate,
             schema_path=schema_path.as_posix(),
             schema_sha256=schema_sha256,
+            repo_root=effective_root,
         )
         observed_codes = sorted({v.code for v in case_report.violations})
         if expect_pass:
@@ -1426,7 +1806,68 @@ def run_self_test(schema_path: Path, *, repo_root: Path | None = None) -> Verifi
             }
         )
 
-    effective_root = repo_root if repo_root is not None else schema_path.resolve().parents[2]
+    # Mutações negativas de read_only_contract_references (ASFC-v0.1 e ERSC-v0.1).
+    def _ro_remove_ersc(mut_schema: dict[str, Any]) -> None:
+        contracts = mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"]
+        mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"] = [
+            item
+            for item in contracts
+            if item.get("contract_id") != "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1"
+        ]
+
+    def _ro_asfc_schema_id_drift(mut_schema: dict[str, Any]) -> None:
+        for item in mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if item.get("short_id") == "ASFC-v0.1":
+                item["schema_id"] = "https://arkhe.computer/schemas/aos/v99/FORGED-ASFC.schema.json"
+
+    def _ro_gate_g0_mutation_true(mut_schema: dict[str, Any]) -> None:
+        mut_schema["x-aos-contract"]["read_only_contract_references"][
+            "gate_g0_mutation_allowed"
+        ] = True
+
+    def _ro_missing_file(mut_schema: dict[str, Any]) -> None:
+        for item in mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if item.get("short_id") == "ERSC-v0.1":
+                item["schema_path"] = "docs/contracts/NONEXISTENT-ERSC-v0.1.schema.json"
+
+    def _ro_version_drift(mut_schema: dict[str, Any]) -> None:
+        for item in mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if item.get("short_id") == "ERSC-v0.1":
+                item["version"] = "9.9.9"
+
+    for ro_case_id, ro_mutator in (
+        ("negative_read_only_refs_missing_ersc", _ro_remove_ersc),
+        ("negative_read_only_refs_asfc_schema_id_drift", _ro_asfc_schema_id_drift),
+        ("negative_read_only_refs_gate_g0_mutation_true", _ro_gate_g0_mutation_true),
+        ("negative_read_only_refs_missing_file", _ro_missing_file),
+        ("negative_read_only_refs_version_drift", _ro_version_drift),
+    ):
+        mut_schema = copy.deepcopy(schema)
+        ro_mutator(mut_schema)
+        ro_violations = validate_read_only_contract_references(mut_schema, repo_root=effective_root)
+        ro_observed = sorted({v.code for v in ro_violations})
+        ro_ok = CODE_READ_ONLY_CONTRACT_REF_INVALID in ro_observed
+        if ro_ok:
+            cases_passed += 1
+        else:
+            cases_failed += 1
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"falha na mutação negativa de read_only_contract_references {ro_case_id!r}: "
+                    f"esperado {CODE_READ_ONLY_CONTRACT_REF_INVALID!r}, obtido {ro_observed}",
+                )
+            )
+        case_records.append(
+            {
+                "case_id": ro_case_id,
+                "expected_code": CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                "expected_pass": False,
+                "observed_codes": ro_observed,
+                "passed": ro_ok,
+            }
+        )
+
     post_g0_ok = False
     post_g0_sha = ""
     post_g0_observed_codes: list[str] = []
@@ -2448,9 +2889,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "--report não pode ser combinado com --check-schema",
             )
         elif args.report is not None:
-            report = verify_report_file(args.report, schema_path)
+            report = verify_report_file(args.report, schema_path, repo_root=args.repo_root)
         else:
-            report = verify_schema_file(schema_path)
+            report = verify_schema_file(schema_path, repo_root=args.repo_root)
     except HomologationVerifierError as exc:
         error_report = VerificationReport(
             mode=mode,

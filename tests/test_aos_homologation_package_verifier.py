@@ -715,6 +715,70 @@ class TestAgiGoF0Check(unittest.TestCase):
                 break
         matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
 
+    @staticmethod
+    def _mutate_b05_missing_required_artifact(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        for entry in matrix_doc["blockers"]:
+            if entry.get("id") == "AGI-GO-B05":
+                entry["required_artifacts"] = [
+                    item
+                    for item in entry["required_artifacts"]
+                    if item != "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json"
+                ]
+                break
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_b02_missing_and_extra_required_artifact(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        for entry in matrix_doc["blockers"]:
+            if entry.get("id") == "AGI-GO-B02":
+                entry["required_artifacts"] = [
+                    item
+                    for item in entry["required_artifacts"]
+                    if item != "docs/contracts/AOS-AUTH-001.schema.json"
+                ]
+                entry["required_artifacts"].append("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
+                break
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_aaca_correspondence_premature_homologation(tmp_root: Path) -> None:
+        evidence_schema = tmp_root / "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json"
+        schema_doc = json.loads(evidence_schema.read_text(encoding="utf-8"))
+        schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+            "EXPERIMENTALLY_VALIDATED"
+        ] = ["TESTED_PASS", "HOMOLOGATED"]
+        evidence_schema.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_b06_phase_gate_f0(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        for entry in matrix_doc["blockers"]:
+            if entry.get("id") == "AGI-GO-B06":
+                entry["phase_gate"] = "F0"
+                break
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_invariant_threat_broken_traceability(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        matrix_doc["invariants"][0]["threat_ids"] = []
+        matrix_doc["threats"][0]["expected_evidence_artifact"] = ""
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_aaca_correspondence_table_drift(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        mapping = schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]
+        mapping["correspondence_table"]["SPECIFIED"] = ["HOMOLOGATED"]
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
     def test_check_agi_go_f0_negative_rejects_b06_closed(self) -> None:
         proc, payload, codes = self._run_mutated_agi_go_f0_cli(self._mutate_b06_closed)
         self.assertEqual(proc.returncode, 1)
@@ -793,6 +857,36 @@ class TestAgiGoF0Check(unittest.TestCase):
                 "b01_evidence_status_verified_independently",
                 self._mutate_b01_evidence_status_verified_independently,
                 {"AGI_GO_F0_BLOCKER_PREMATURE_PROMOTION"},
+            ),
+            (
+                "b05_missing_required_artifact",
+                self._mutate_b05_missing_required_artifact,
+                {"AGI_GO_F0_ARTIFACT_MISSING"},
+            ),
+            (
+                "aaca_correspondence_premature_homologation",
+                self._mutate_aaca_correspondence_premature_homologation,
+                {"AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION"},
+            ),
+            (
+                "b02_missing_and_extra_required_artifact",
+                self._mutate_b02_missing_and_extra_required_artifact,
+                {"AGI_GO_F0_ARTIFACT_MISSING", "AGI_GO_F0_BLOCKER_INVENTORY_MISMATCH"},
+            ),
+            (
+                "b06_phase_gate_f0",
+                self._mutate_b06_phase_gate_f0,
+                {"AGI_GO_F0_BLOCKER_INVENTORY_MISMATCH"},
+            ),
+            (
+                "invariant_threat_broken_traceability",
+                self._mutate_invariant_threat_broken_traceability,
+                {"AGI_GO_F0_MATRIX_SEMANTIC_INTEGRITY_VIOLATION"},
+            ),
+            (
+                "aaca_correspondence_table_drift",
+                self._mutate_aaca_correspondence_table_drift,
+                {"AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION"},
             ),
         )
         for case_name, mutator, expected_codes in cases:
@@ -1279,4 +1373,243 @@ def test_asfc_verifier_rejects_snapshot_only_and_stale_generation_fail_closed(
         _require(
             "STALE_GENERATION_FORBIDDEN" in stale_codes,
             f"código STALE_GENERATION_FORBIDDEN ausente para gen={bad_gen}: {stale_codes!r}",
+        )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_homologation_verifier_rejects_trailing_newline_and_control_chars_fail_closed(
+    tmp_path: Path,
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em report_digest, identidades e evidências."""
+    mutations: tuple[tuple[str, Any, str], ...] = (
+        (
+            "report_digest",
+            lambda d: d.__setitem__("report_digest", f"{d['report_digest']}{suffix}"),
+            "MISSING_EVIDENCE_SHA256",
+        ),
+        (
+            "report_id",
+            lambda d: d.__setitem__("report_id", f"{d['report_id']}{suffix}"),
+            "SCHEMA_VALIDATION_FAILED",
+        ),
+        (
+            "executor_identity",
+            lambda d: d["independent_verification"].__setitem__(
+                "executor_identity",
+                f"{d['independent_verification']['executor_identity']}{suffix}",
+            ),
+            "SCHEMA_VALIDATION_FAILED",
+        ),
+        (
+            "verifier_identity",
+            lambda d: d["independent_verification"].__setitem__(
+                "verifier_identity",
+                f"{d['independent_verification']['verifier_identity']}{suffix}",
+            ),
+            "SCHEMA_VALIDATION_FAILED",
+        ),
+        (
+            "evidence_bundle_sha256",
+            lambda d: d["independent_verification"].__setitem__(
+                "evidence_bundle_sha256",
+                f"{d['independent_verification']['evidence_bundle_sha256']}{suffix}",
+            ),
+            "MISSING_EVIDENCE_SHA256",
+        ),
+        (
+            "gate_evidence_sha256",
+            lambda d: d["gate_evaluations"][0].__setitem__(
+                "evidence_sha256",
+                f"{d['gate_evaluations'][0]['evidence_sha256']}{suffix}",
+            ),
+            "MISSING_EVIDENCE_SHA256",
+        ),
+        (
+            "ac_evidence_sha256",
+            lambda d: d["acceptance_criteria_results"][0].__setitem__(
+                "evidence_sha256",
+                f"{d['acceptance_criteria_results'][0]['evidence_sha256']}{suffix}",
+            ),
+            "MISSING_EVIDENCE_SHA256",
+        ),
+    )
+
+    for label, mutator, expected_code in mutations:
+        candidate = verifier.build_self_test_report_fixture(verified=True)
+        mutator(candidate)
+        report_path = tmp_path / f"hom_bad_{label}_{ord(suffix)}.json"
+        report_path.write_text(json.dumps(candidate, indent=2), encoding="utf-8")
+        proc = _run_cli_optimized("--report", str(report_path), "--json")
+        _require(
+            proc.returncode == 1,
+            f"{label} com {suffix!r} deve falhar fechado (rc={proc.returncode})",
+        )
+        payload = json.loads(proc.stdout)
+        _require(payload["passed"] is False, f"{label} com {suffix!r} deve retornar passed=False")
+        codes = {item["code"] for item in payload["violations"]}
+        _require(
+            expected_code in codes,
+            f"{label} com {suffix!r}: esperado {expected_code!r}, obtido {codes!r}",
+        )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\r\n"])
+@pytest.mark.parametrize(
+    "target_field",
+    ["report_id", "executor_identity", "verifier_identity"],
+)
+def test_rejects_trailing_newline_and_cr_in_homologation_identifiers_under_python_o(
+    tmp_path: Path,
+    target_field: str,
+    suffix: str,
+) -> None:
+    """Teste consumidor fail-closed (imune a python3 -O): rejeita \\n/\\r em report_id e identidades G12."""
+    schema, schema_sha = _load_canonical_schema()
+    envelope = verifier.build_self_test_report_fixture(verified=True)
+    if target_field == "report_id":
+        envelope["report_id"] = envelope["report_id"] + suffix
+    else:
+        envelope["independent_verification"][target_field] = (
+            envelope["independent_verification"][target_field] + suffix
+        )
+
+    report = verifier.verify_homologation_report(
+        schema,
+        envelope,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    _require(
+        report.passed is False and report.status == "REJECTED_FAIL_CLOSED",
+        f"{target_field} com {suffix!r} foi aceito indevidamente: {report!r}",
+    )
+    _require(
+        "SCHEMA_VALIDATION_FAILED" in _violation_codes(report),
+        f"código SCHEMA_VALIDATION_FAILED ausente para {target_field} com {suffix!r}: "
+        f"{_violation_codes(report)!r}",
+    )
+
+    bad_path = tmp_path / f"hom_{target_field}_{len(suffix)}.json"
+    bad_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+    proc = _run_cli_optimized("--report", str(bad_path), "--json")
+    _require(
+        proc.returncode == 1,
+        f"CLI sob python3 -O aceitou {target_field} com {suffix!r}: {proc.stdout}",
+    )
+    cli_payload = json.loads(proc.stdout)
+    _require(
+        cli_payload.get("passed") is False,
+        f"CLI retornou passed!=False para {target_field} com {suffix!r}",
+    )
+
+
+def test_read_only_contract_references_asfc_and_ersc_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed: valida integridade de ASFC-v0.1 e ERSC-v0.1 no pacote de homologação."""
+    schema, _ = _load_canonical_schema()
+
+    # 1. Positivo: referências somente-leitura ASFC-v0.1 e ERSC-v0.1 válidas preservando HOMOLOGATION = NOT_ESTABLISHED.
+    _require(
+        verifier.validate_read_only_contract_references(schema, repo_root=REPO_ROOT) == [],
+        "referências read_only_contract_references canônicas deveriam passar",
+    )
+    meta = schema["x-aos-contract"]
+    _require(
+        meta["homologation_status"] == "NOT_ESTABLISHED",
+        f"homologation_status alterado indevidamente: {meta['homologation_status']!r}",
+    )
+    _require(
+        meta["read_only_contract_references"]["gate_g0_mutation_allowed"] is False,
+        "gate_g0_mutation_allowed deve permanecer false",
+    )
+
+    # 2. Negativos via CLI --check-schema --schema sob python3 -O.
+    def _drop_ersc(s: dict[str, Any]) -> None:
+        contracts = s["x-aos-contract"]["read_only_contract_references"]["contracts"]
+        s["x-aos-contract"]["read_only_contract_references"]["contracts"] = [
+            c
+            for c in contracts
+            if c.get("contract_id") != "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1"
+        ]
+
+    def _tamper_asfc_id(s: dict[str, Any]) -> None:
+        for c in s["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if c.get("short_id") == "ASFC-v0.1":
+                c["schema_id"] = "https://arkhe.computer/schemas/aos/v99/FORGED.schema.json"
+
+    def _tamper_version(s: dict[str, Any]) -> None:
+        for c in s["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if c.get("short_id") == "ERSC-v0.1":
+                c["version"] = "9.9.9"
+
+    def _tamper_gate_g0(s: dict[str, Any]) -> None:
+        s["x-aos-contract"]["read_only_contract_references"]["gate_g0_mutation_allowed"] = True
+
+    def _missing_target_file(s: dict[str, Any]) -> None:
+        for c in s["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if c.get("short_id") == "ASFC-v0.1":
+                c["schema_path"] = "docs/contracts/MISSING-ASFC.schema.json"
+
+    for label, mutator in (
+        ("drop_ersc", _drop_ersc),
+        ("tamper_asfc_id", _tamper_asfc_id),
+        ("tamper_version", _tamper_version),
+        ("tamper_gate_g0", _tamper_gate_g0),
+        ("missing_target_file", _missing_target_file),
+    ):
+        mutated = copy.deepcopy(schema)
+        mutator(mutated)
+        mutated_path = tmp_path / f"homologation_{label}.schema.json"
+        mutated_path.write_text(json.dumps(mutated, indent=2), encoding="utf-8")
+        proc = _run_cli_optimized(
+            "--check-schema",
+            "--schema",
+            str(mutated_path),
+            "--json",
+        )
+        _require(proc.returncode == 1, f"mutação {label!r} deveria falhar fechado")
+        payload = json.loads(proc.stdout)
+        _require(payload["passed"] is False, f"mutação {label!r} retornou passed=True")
+        codes = {item["code"] for item in payload["violations"]}
+        _require(
+            verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID in codes,
+            f"mutação {label!r} sem código {verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID}: {codes!r}",
+        )
+
+    # 3. Negativo: repo_root sem os arquivos alvo ASFC/ERSC falha fechado.
+    empty_root = tmp_path / "empty_repo"
+    empty_root.mkdir()
+    proc_empty_root = _run_cli_optimized(
+        "--check-schema",
+        "--repo-root",
+        str(empty_root),
+        "--schema",
+        str(SCHEMA_PATH),
+        "--json",
+    )
+    _require(proc_empty_root.returncode == 1, "repo_root sem arquivos alvo deve falhar fechado")
+    empty_codes = {item["code"] for item in json.loads(proc_empty_root.stdout)["violations"]}
+    _require(
+        verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID in empty_codes,
+        f"esperado {verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID} para repo vazio: {empty_codes!r}",
+    )
+
+    # 4. Autoteste --self-test sob python3 -O inclui e aprova os 5 casos negativos de read_only_contract_references.
+    proc_st = _run_cli_optimized("--self-test", "--json")
+    _require(proc_st.returncode == 0, f"--self-test falhou: {proc_st.stdout}\n{proc_st.stderr}")
+    st_payload = json.loads(proc_st.stdout)
+    _require(st_payload["passed"] is True, "--self-test deve retornar passed=True")
+    cases_by_id = {c["case_id"]: c for c in st_payload["self_test_summary"]["cases"]}
+    for case_id in (
+        "negative_read_only_refs_missing_ersc",
+        "negative_read_only_refs_asfc_schema_id_drift",
+        "negative_read_only_refs_gate_g0_mutation_true",
+        "negative_read_only_refs_missing_file",
+        "negative_read_only_refs_version_drift",
+    ):
+        _require(case_id in cases_by_id, f"caso ausente no --self-test: {case_id!r}")
+        _require(cases_by_id[case_id]["passed"] is True, f"caso {case_id!r} falhou no --self-test")
+        _require(
+            cases_by_id[case_id]["expected_code"] == verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID,
+            f"código esperado divergente para {case_id!r}",
         )

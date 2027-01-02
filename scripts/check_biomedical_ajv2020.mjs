@@ -353,6 +353,28 @@ function main() {
     badV3InDd.validation_profile.primary_framework = "DiMe_V3";
     runCase("G3-IFTHEN-01", "if/then", validateCou, badV3InDd, false);
 
+    // if/then (BR-I03/BR-I11: achieved_evidence_level=B6 com is_synthetic=true proibido)
+    const syntheticAchievedB6 = deepClone(ddPosPayload);
+    syntheticAchievedB6.evidence_assessment.achieved_evidence_level = "B6";
+    runCase("G3-IFTHEN-02", "if/then", validateCou, syntheticAchievedB6, false);
+
+    // if/then (BR-I03/BR-I11: maturity_stage=B3 com evidence_origin=SYNTHETIC proibido)
+    const b3SyntheticOrigin = deepClone(dbPosPayload);
+    b3SyntheticOrigin.intended_use.maturity_stage = "B3";
+    b3SyntheticOrigin.evidence_assessment.achieved_evidence_level = "B3";
+    b3SyntheticOrigin.data_sources[0].is_synthetic = false;
+    b3SyntheticOrigin.data_sources[0].source_type = "EHR_DEIDENTIFIED";
+    b3SyntheticOrigin.dnp_derivation_inputs.evidence_origin = "SYNTHETIC";
+    if (!b3SyntheticOrigin.does_not_prove.includes("DNP-05")) {
+      b3SyntheticOrigin.does_not_prove.push("DNP-05");
+    }
+    runCase("G3-IFTHEN-03", "if/then", validateCou, b3SyntheticOrigin, false);
+
+    // if/then (BR-I03/BR-I11: maturity_stage=B3 com evidence_origin=MIXED_SYNTHETIC_AND_REAL proibido)
+    const b3MixedOrigin = deepClone(b3SyntheticOrigin);
+    b3MixedOrigin.dnp_derivation_inputs.evidence_origin = "MIXED_SYNTHETIC_AND_REAL";
+    runCase("G3-IFTHEN-04", "if/then", validateCou, b3MixedOrigin, false);
+
     // contains (DNP-06 obrigatório universalmente)
     const missingDnp06 = deepClone(ddPosPayload);
     missingDnp06.does_not_prove = missingDnp06.does_not_prove.filter((c) => c !== "DNP-06");
@@ -379,6 +401,10 @@ function main() {
     const trailingNewlineCouDigest = deepClone(ddPosPayload);
     trailingNewlineCouDigest.cou_digest = `${trailingNewlineCouDigest.cou_digest}\n`;
     runCase("G3-NEWLINE-02", "formats", validateCou, trailingNewlineCouDigest, false);
+
+    const trailingNewlineCouCreatedAt = deepClone(ddPosPayload);
+    trailingNewlineCouCreatedAt.created_at = `${trailingNewlineCouCreatedAt.created_at}\n`;
+    runCase("G3-NEWLINE-04", "formats", validateCou, trailingNewlineCouCreatedAt, false);
   }
 
   // Digital Biomarkers: positivo + if/then + formats (date-time válido, malformado e 2026-02-31)
@@ -406,6 +432,14 @@ function main() {
   const dhtTrailingNewlineRecordId = deepClone(dhtPos);
   dhtTrailingNewlineRecordId.record_id = `${dhtTrailingNewlineRecordId.record_id}\n`;
   runCase("G3-NEWLINE-03", "formats", validateDb, dhtTrailingNewlineRecordId, false);
+
+  const dhtTrailingNewlineRecordedAt = deepClone(dhtPos);
+  dhtTrailingNewlineRecordedAt.recorded_at_utc = `${dhtTrailingNewlineRecordedAt.recorded_at_utc}\n`;
+  runCase("G3-NEWLINE-05", "formats", validateDb, dhtTrailingNewlineRecordedAt, false);
+
+  const dhtTrailingNewlineDigest = deepClone(dhtPos);
+  dhtTrailingNewlineDigest.record.metadata_groups.data_integrity_and_provenance.raw_payload_digest = `${dhtTrailingNewlineDigest.record.metadata_groups.data_integrity_and_provenance.raw_payload_digest}\n`;
+  runCase("G3-NEWLINE-06", "formats", validateDb, dhtTrailingNewlineDigest, false);
 
   const passed = violations.length === 0;
   const report = {

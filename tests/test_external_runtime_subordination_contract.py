@@ -29,6 +29,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -83,11 +84,51 @@ EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
 }
 EXPECTED_CI_CMD = "python3 -O -m pytest tests/test_external_runtime_subordination_contract.py -q"
 
+ERSC_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
+ERSC_PREFIXED_DIGEST_RE = re.compile(r"^(sha256|blake3):[0-9a-f]{64}\Z")
+ERSC_IDENTIFIER_FIELD_PATHS: tuple[tuple[str, ...], ...] = (
+    ("record_id",),
+    ("runtime_profile", "runtime_version_ref"),
+    ("subordination_envelope", "scope_id"),
+    ("execution_fence", "target_resource_id"),
+    ("egress_and_identity_containment", "egress_policy_ref"),
+    ("provenance_binding", "executor_identity_ref"),
+    ("provenance_binding", "independent_verifier_identity_ref"),
+)
+ERSC_PREFIXED_DIGEST_FIELD_PATHS: tuple[tuple[str, ...], ...] = (
+    ("subordination_envelope", "capability_envelope_digest"),
+    ("provenance_binding", "artifact_digest"),
+)
+
 
 def _require(condition: bool, message: str) -> None:
     """Asserção explícita imune a `python3 -O` (`PYTHONOPTIMIZE=1`)."""
     if not condition:
         raise AssertionError(message)
+
+
+UTC_RFC3339_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z\Z")
+
+
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _check_no_control_chars(node: Any, path: str, errors: list[str]) -> None:
+    """Rejeita recursivamente caracteres de controle (`\\n`, `\\r`, `\\x00`, etc.) em strings."""
+    if isinstance(node, str):
+        if _contains_control_chars(node):
+            errors.append(
+                f"{path}: string contém caractere de controle proibido (\\n, \\r, \\x00, etc.)"
+            )
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(key, str) and _contains_control_chars(key):
+                errors.append(f"{path}: chave contém caractere de controle proibido: {key!r}")
+            _check_no_control_chars(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_no_control_chars(item, f"{path}[{idx}]", errors)
 
 
 def _build_strict_format_checker() -> FormatChecker:
@@ -96,7 +137,11 @@ def _build_strict_format_checker() -> FormatChecker:
 
     @checker.checks("date-time")
     def _check_strict_rfc3339_utc(value: object) -> bool:
-        if not isinstance(value, str) or not value.endswith("Z"):
+        if (
+            not isinstance(value, str)
+            or _contains_control_chars(value)
+            or not UTC_RFC3339_RE.fullmatch(value)
+        ):
             return False
         try:
             datetime.fromisoformat(value[:-1] + "+00:00")
@@ -173,6 +218,8 @@ def _validate_ersc_record(schema: dict[str, Any], record: dict[str, Any]) -> lis
     """Valida registro ERSC-v0.1 via Draft202012Validator + invariantes cross-field."""
     errors: list[str] = []
 
+    _check_no_control_chars(record, "$", errors)
+
     rev_model = record.get("revocation_ordering_model")
     if isinstance(rev_model, dict) and rev_model.get("model_id") == "SNAPSHOT_ONLY":
         errors.append(
@@ -236,6 +283,30 @@ def _validate_ersc_record(schema: dict[str, Any], record: dict[str, Any]) -> lis
             errors.append(
                 "$.subordination_batch: deve coincidir com runtime_profile.subordination_batch"
             )
+
+    def _get_nested(obj: dict[str, Any], path_parts: tuple[str, ...]) -> Any:
+        curr: Any = obj
+        for part in path_parts:
+            if not isinstance(curr, dict):
+                return None
+            curr = curr.get(part)
+        return curr
+
+    for field_path in ERSC_IDENTIFIER_FIELD_PATHS:
+        val = _get_nested(record, field_path)
+        if isinstance(val, str) and (
+            "\n" in val or "\r" in val or not ERSC_IDENTIFIER_RE.fullmatch(val)
+        ):
+            dotted = ".".join(field_path)
+            errors.append(f"$.{dotted}: identificador contém \\n/\\r ou viola padrão estrito \\Z")
+
+    for field_path in ERSC_PREFIXED_DIGEST_FIELD_PATHS:
+        val = _get_nested(record, field_path)
+        if isinstance(val, str) and (
+            "\n" in val or "\r" in val or not ERSC_PREFIXED_DIGEST_RE.fullmatch(val)
+        ):
+            dotted = ".".join(field_path)
+            errors.append(f"$.{dotted}: digest contém \\n/\\r ou viola padrão estrito \\Z")
 
     return errors
 
@@ -306,6 +377,9 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
             "adk_controls": {
                 "tool_confirmation_satisfies_human_boundary": False,
                 "hmac_plugin_substitutes_aos_auth_allowed": False,
+                "tool_call_integrity_plugin_satisfies_pqc_transition_policy": False,
+                "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
+                "pqc_cutoff_date": "2028-01-01",
                 "in_memory_revocation_cache_sufficient": False,
                 "workflow_and_resume_blindspot_mitigation_required": True,
                 "kms_revocation_revalidation_required": True,
@@ -486,6 +560,12 @@ def _make_valid_record(
             "provenance_contract_id": (
                 "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
             ),
+            "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
+            "pqc_cutoff_date": "2028-01-01",
+            "post_cutoff_target_profiles": [
+                "HYBRID_ED25519_ML_DSA_65",
+                "ML_DSA_65",
+            ],
         },
         "profile_specific_controls": _make_profile_controls(profile_id),
         "readonly_contract_refs": {
@@ -519,6 +599,15 @@ def _make_valid_record(
                     "schema_id": (
                         "https://arkhe.computer/schemas/aos/v0.1/"
                         "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+                    ),
+                    "relation": "READ_ONLY_REFERENCE",
+                },
+                {
+                    "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+                    "schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+                    "schema_id": (
+                        "https://arkhe.computer/schemas/aos/v1/"
+                        "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
                     ),
                     "relation": "READ_ONLY_REFERENCE",
                 },
@@ -1467,6 +1556,152 @@ def test_ersc_i09_i10_epistemic_locks_additional_properties_timestamp_and_tamper
         validate_contract_metadata(tmp_path)
 
 
+def test_ersc_rejects_trailing_newline_and_control_chars_on_all_pattern_fields() -> None:
+    """Rejeita bypass de trailing newline (`\\n`), `\\r` e `\\x00` nos 9 campos com pattern e em recorded_at_utc."""
+    schema = validate_contract_metadata(REPO_ROOT)
+
+    field_mutators: tuple[tuple[str, Callable[[dict[str, Any], str], None]], ...] = (
+        ("record_id", lambda d, s: d.__setitem__("record_id", f"{d['record_id']}{s}")),
+        (
+            "recorded_at_utc",
+            lambda d, s: d.__setitem__("recorded_at_utc", f"{d['recorded_at_utc']}{s}"),
+        ),
+        (
+            "runtime_profile.runtime_version_ref",
+            lambda d, s: d["runtime_profile"].__setitem__(
+                "runtime_version_ref", f"{d['runtime_profile']['runtime_version_ref']}{s}"
+            ),
+        ),
+        (
+            "subordination_envelope.scope_id",
+            lambda d, s: d["subordination_envelope"].__setitem__(
+                "scope_id", f"{d['subordination_envelope']['scope_id']}{s}"
+            ),
+        ),
+        (
+            "subordination_envelope.capability_envelope_digest",
+            lambda d, s: d["subordination_envelope"].__setitem__(
+                "capability_envelope_digest",
+                f"{d['subordination_envelope']['capability_envelope_digest']}{s}",
+            ),
+        ),
+        (
+            "execution_fence.target_resource_id",
+            lambda d, s: d["execution_fence"].__setitem__(
+                "target_resource_id", f"{d['execution_fence']['target_resource_id']}{s}"
+            ),
+        ),
+        (
+            "egress_and_identity_containment.egress_policy_ref",
+            lambda d, s: d["egress_and_identity_containment"].__setitem__(
+                "egress_policy_ref",
+                f"{d['egress_and_identity_containment']['egress_policy_ref']}{s}",
+            ),
+        ),
+        (
+            "provenance_binding.artifact_digest",
+            lambda d, s: d["provenance_binding"].__setitem__(
+                "artifact_digest", f"{d['provenance_binding']['artifact_digest']}{s}"
+            ),
+        ),
+        (
+            "provenance_binding.executor_identity_ref",
+            lambda d, s: d["provenance_binding"].__setitem__(
+                "executor_identity_ref",
+                f"{d['provenance_binding']['executor_identity_ref']}{s}",
+            ),
+        ),
+        (
+            "provenance_binding.independent_verifier_identity_ref",
+            lambda d, s: d["provenance_binding"].__setitem__(
+                "independent_verifier_identity_ref",
+                f"{d['provenance_binding']['independent_verifier_identity_ref']}{s}",
+            ),
+        ),
+    )
+
+    for suffix_name, suffix in (("lf", "\n"), ("cr", "\r"), ("nul", "\x00")):
+        for field_label, mutator in field_mutators:
+            candidate = copy.deepcopy(_make_valid_record(profile_id="OPENHANDS"))
+            mutator(candidate, suffix)
+            _assert_rejected(schema, f"{field_label}_trailing_{suffix_name}", candidate)
+
+
+def test_pqc_transition_2028_traceability_in_readonly_refs_provenance_and_adk_fail_closed() -> None:
+    """Valida vínculo explícito PQC 2028-01-01 em ReadonlyContractRefs, ProvenanceBinding e AdkControls."""
+    schema = validate_contract_metadata()
+
+    # Positivo: registro ADK completo com PQC 2028-01-01 explícito é aceito.
+    adk_valid = _make_valid_record(profile_id="ADK")
+    _require(
+        _validate_ersc_record(schema, adk_valid) == [],
+        "FAIL_CLOSED: registro ADK canônico com vínculo PQC 2028-01-01 deveria ser aceito",
+    )
+
+    # Negativos: remoção ou adulteração de PQC 2028-01-01 em ReadonlyContractRefs, ProvenanceBinding e AdkControls.
+    pqc_mutations: tuple[tuple[str, Callable[[dict[str, Any]], None]], ...] = (
+        (
+            "readonly_refs_missing_pqc_policy",
+            lambda d: d["readonly_contract_refs"].__setitem__(
+                "contracts",
+                [
+                    entry
+                    for entry in d["readonly_contract_refs"]["contracts"]
+                    if entry.get("contract_id") != "AOS-PQC-TRANSITION-POLICY-v0.1"
+                ],
+            ),
+        ),
+        (
+            "readonly_refs_pqc_mutable_relation",
+            lambda d: next(
+                entry
+                for entry in d["readonly_contract_refs"]["contracts"]
+                if entry.get("contract_id") == "AOS-PQC-TRANSITION-POLICY-v0.1"
+            ).__setitem__("relation", "MUTABLE_REFERENCE"),
+        ),
+        (
+            "provenance_binding_missing_pqc_cutoff",
+            lambda d: d["provenance_binding"].pop("pqc_cutoff_date", None),
+        ),
+        (
+            "provenance_binding_drifted_pqc_cutoff",
+            lambda d: d["provenance_binding"].__setitem__("pqc_cutoff_date", "2029-01-01"),
+        ),
+        (
+            "provenance_binding_missing_pqc_policy_ref",
+            lambda d: d["provenance_binding"].pop("pqc_transition_policy_ref", None),
+        ),
+        (
+            "provenance_binding_missing_ml_dsa_65_target",
+            lambda d: d["provenance_binding"].__setitem__(
+                "post_cutoff_target_profiles", ["HYBRID_ED25519_ML_DSA_65"]
+            ),
+        ),
+        (
+            "adk_tool_call_integrity_claims_pqc_compliance",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "tool_call_integrity_plugin_satisfies_pqc_transition_policy", True
+            ),
+        ),
+        (
+            "adk_missing_pqc_policy_ref",
+            lambda d: d["profile_specific_controls"]["adk_controls"].pop(
+                "pqc_transition_policy_ref", None
+            ),
+        ),
+        (
+            "adk_drifted_pqc_cutoff_date",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "pqc_cutoff_date", "2030-01-01"
+            ),
+        ),
+    )
+    for label, mutator in pqc_mutations:
+        candidate = copy.deepcopy(adk_valid)
+        mutator(candidate)
+        _assert_rejected(schema, label, candidate)
+
+
 def test_ci_contracts_guard_registers_external_runtime_subordination_under_python_o() -> None:
     """Confirma acoplamento explícito da suíte ERSC-v0.1 sob python3 -O em contracts-guard.yml."""
     workflow_path = REPO_ROOT / WORKFLOW_REL_PATH
@@ -1480,6 +1715,35 @@ def test_ci_contracts_guard_registers_external_runtime_subordination_under_pytho
         f"FAIL_CLOSED: passo obrigatório ausente em {WORKFLOW_REL_PATH.as_posix()}: "
         f"{EXPECTED_CI_CMD}",
     )
+
+
+def test_ersc_nine_fields_reject_trailing_newline_and_cr_fail_closed() -> None:
+    """Teste consumidor fail-closed (imune a python3 -O): rejeita \\n final e \\r nos 9 campos ERSC."""
+    schema = validate_contract_metadata(REPO_ROOT)
+    all_nine_paths = ERSC_IDENTIFIER_FIELD_PATHS + ERSC_PREFIXED_DIGEST_FIELD_PATHS
+    _require(
+        len(all_nine_paths) == 9,
+        f"FAIL_CLOSED: esperados exatamente 9 campos ERSC auditados, obtido {len(all_nine_paths)}",
+    )
+
+    for suffix_label, suffix in (
+        ("trailing_lf", "\n"),
+        ("trailing_cr", "\r"),
+        ("trailing_crlf", "\r\n"),
+    ):
+        for field_path in all_nine_paths:
+            candidate = copy.deepcopy(_make_valid_record(profile_id="SSH_GATEWAY"))
+            target: Any = candidate
+            for part in field_path[:-1]:
+                target = target[part]
+            leaf = field_path[-1]
+            target[leaf] = str(target[leaf]) + suffix
+            dotted = ".".join(field_path)
+            errors = _assert_rejected(schema, f"{dotted}_{suffix_label}", candidate)
+            _require(
+                any(dotted in err for err in errors),
+                f"FAIL_CLOSED: erro esperado para {dotted} ({suffix_label}) ausente: {errors}",
+            )
 
 
 def test_suite_contains_no_bare_assert_statements_for_python_o_safety() -> None:

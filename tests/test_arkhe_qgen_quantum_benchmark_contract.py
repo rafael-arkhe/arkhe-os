@@ -1195,3 +1195,72 @@ def test_fail_closed_rejects_trailing_newlines_in_hashes_and_timestamps(suffix: 
         {"created_at_utc": "2027-01-02T00:00:00Z" + suffix},
         f"created_at_utc_suffix_{suffix!r}",
     )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r\n"])
+def test_qg2_json_schemas_reject_trailing_newlines_without_format_checker(suffix: str) -> None:
+    """Rejeita \\n e \\r\\n finais diretamente em Draft202012Validator sem format_checker."""
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:
+        pytest.fail("FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente")
+
+    req_schema = json.loads(
+        (REPO_ROOT / QUANTUM_JOB_REQUEST_SCHEMA_REL_PATH).read_text(encoding="utf-8")
+    )
+    res_schema = json.loads(
+        (REPO_ROOT / QUANTUM_JOB_RESULT_SCHEMA_REL_PATH).read_text(encoding="utf-8")
+    )
+    Draft202012Validator.check_schema(req_schema)
+    Draft202012Validator.check_schema(res_schema)
+    req_validator = Draft202012Validator(req_schema)
+    res_validator = Draft202012Validator(res_schema)
+
+    ideal_null_cal = _valid_job_result(
+        execution_regime="local_aer_ideal",
+        noise_model_applied=False,
+        calibration_timestamp=None,
+    )
+    ideal_errors = list(res_validator.iter_errors(ideal_null_cal))
+    if ideal_errors:
+        pytest.fail(
+            "FAIL_CLOSED: calibration_timestamp=null deveria permanecer aceito em "
+            f"local_aer_ideal: {ideal_errors[0].message}"
+        )
+
+    bad_req = _valid_job_request()
+    bad_req["circuit_hash"] = str(bad_req["circuit_hash"]) + suffix
+    _assert_schema_rejects(req_validator, bad_req, f"request_circuit_hash_{suffix!r}")
+
+    result_mutations: tuple[tuple[str, Any], ...] = (
+        ("request_hash", lambda r: r.__setitem__("request_hash", str(r["request_hash"]) + suffix)),
+        ("circuit_hash", lambda r: r.__setitem__("circuit_hash", str(r["circuit_hash"]) + suffix)),
+        (
+            "calibration_timestamp",
+            lambda r: r.__setitem__(
+                "calibration_timestamp", str(r["calibration_timestamp"]) + suffix
+            ),
+        ),
+        (
+            "provenance_signature.payload_sha256",
+            lambda r: r["provenance_signature"].__setitem__(
+                "payload_sha256", str(r["provenance_signature"]["payload_sha256"]) + suffix
+            ),
+        ),
+        (
+            "provenance_signature.signature_hex",
+            lambda r: r["provenance_signature"].__setitem__(
+                "signature_hex", str(r["provenance_signature"]["signature_hex"]) + suffix
+            ),
+        ),
+        (
+            "provenance_signature.signed_at",
+            lambda r: r["provenance_signature"].__setitem__(
+                "signed_at", str(r["provenance_signature"]["signed_at"]) + suffix
+            ),
+        ),
+    )
+    for label, mutator in result_mutations:
+        bad_res = _valid_job_result()
+        mutator(bad_res)
+        _assert_schema_rejects(res_validator, bad_res, f"result_{label}_{suffix!r}")

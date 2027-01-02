@@ -12,8 +12,10 @@ dados sensíveis e violações das travas de pré-requisito da política de egre
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,25 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+VERIFIER_CLI_PATH = REPO_ROOT / "tools/scripts/verify_arkhe_linux_contracts.py"
+
+
+def _load_arkhe_linux_verifier_module() -> Any:
+    """Importa dinamicamente o SSOT `tools/scripts/verify_arkhe_linux_contracts.py`."""
+    existing = sys.modules.get("verify_arkhe_linux_contracts")
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location("verify_arkhe_linux_contracts", VERIFIER_CLI_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"FAIL_CLOSED: não foi possível carregar {VERIFIER_CLI_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["verify_arkhe_linux_contracts"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_ARKHE_LINUX_VERIFIER = _load_arkhe_linux_verifier_module()
+_is_valid_sha256_hex = _ARKHE_LINUX_VERIFIER._is_valid_sha256_hex
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md")
 INVENTORY_SCHEMA_REL_PATH = Path(
     "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"
@@ -165,7 +186,6 @@ FORBIDDEN_PT_PT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
-EXACT_SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 RAW_MAC_RE = re.compile(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")
 RAW_CREDENTIAL_URL_RE = re.compile(r"://[^/\s@]+:[^/\s@]+@")
 RAW_FQDN_RE = re.compile(
@@ -672,11 +692,11 @@ def validate_inventory_payload(payload: dict[str, Any]) -> str:
             raise ValueError("capture_origin=REAL_RUNTIME exige declared_as_real=true")
         if collector_mode != "READ_ONLY_RUNTIME":
             raise ValueError("capture_origin=REAL_RUNTIME exige collector_mode=READ_ONLY_RUNTIME")
-        if not EXACT_SHA256_RE.fullmatch(host_profile_hash):
+        if not _is_valid_sha256_hex(host_profile_hash):
             raise ValueError(
                 "capture.host_profile_hash deve ser SHA-256 hex (64 chars) em REAL_RUNTIME"
             )
-        if not EXACT_SHA256_RE.fullmatch(payload_sha256):
+        if not _is_valid_sha256_hex(payload_sha256):
             raise ValueError(
                 "capture.payload_sha256 deve ser SHA-256 hex (64 chars) em REAL_RUNTIME"
             )
@@ -1379,6 +1399,32 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
                 self.assertTrue(
                     errors,
                     f"Draft202012Validator deveria rejeitar mutação adversarial {case_name}",
+                )
+
+    def test_real_runtime_sha256_delegates_to_ssot_and_rejects_trailing_newline(self) -> None:
+        self.assertIs(_is_valid_sha256_hex, _ARKHE_LINUX_VERIFIER._is_valid_sha256_hex)
+
+        for field_name in ("host_profile_hash", "payload_sha256"):
+            with self.subTest(field=field_name):
+                candidate = _build_valid_runtime_ready_payload()
+                candidate["capture"][field_name] = f"{candidate['capture'][field_name]}\n"
+                with self.assertRaisesRegex(ValueError, field_name):
+                    validate_inventory_payload(candidate)
+
+    def test_inventory_json_schema_rejects_sha256_with_trailing_newline(self) -> None:
+        """Draft202012Validator direto deve rejeitar 'a'*64 + '\\n' nos campos SHA-256 de REAL_RUNTIME."""
+        _, schema = self._load_inventory_schema()
+        validator = Draft202012Validator(schema)
+        trailing_nl_digest = ("a" * 64) + "\n"
+
+        for field_name in ("host_profile_hash", "payload_sha256"):
+            with self.subTest(field=field_name):
+                candidate = _build_valid_runtime_ready_payload()
+                candidate["capture"][field_name] = trailing_nl_digest
+                errors = list(validator.iter_errors(candidate))
+                self.assertTrue(
+                    errors,
+                    f"Draft202012Validator deveria rejeitar capture.{field_name} com '\\n' final",
                 )
 
 

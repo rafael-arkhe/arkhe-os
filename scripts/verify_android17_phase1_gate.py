@@ -15,7 +15,8 @@ Foco estrito na trilha `dHi93Ie89Sc` (`rafael-arkhe/arkhe-os`):
    escrita ou controle de slot/boot/OTA).
 3. Guarda de não-interferência GKI/KMI (`A17-B03`): verifica que nenhum arquivo
    sob `kernel/`, `system/update_engine/` ou política específica de dispositivo
-   (`Pixel`, `Tensor`, `Snapdragon`, `MediaTek`) existe na árvore ou foi modificado.
+   (`Pixel`, `Tensor`, `Snapdragon`, `MediaTek`, `GM45K`, `grizzly`, `malibu`)
+   existe na árvore ou foi modificado.
 
 Travas de não-autorização preservadas:
 - `DEVICE_TARGET_NOT_SELECTED`
@@ -178,11 +179,18 @@ FORBIDDEN_SOC_OR_GKI_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("referência a Tensor", re.compile(r"\btensor\b", re.IGNORECASE)),
     ("referência a Snapdragon", re.compile(r"\bsnapdragon\b", re.IGNORECASE)),
     ("referência a MediaTek", re.compile(r"\bmediatek\b", re.IGNORECASE)),
+    ("referência a GM45K", re.compile(r"\bgm45k\b", re.IGNORECASE)),
+    ("referência a grizzly", re.compile(r"\bgrizzly\b", re.IGNORECASE)),
+    ("referência a malibu", re.compile(r"\bmalibu\b", re.IGNORECASE)),
 )
 
-SHA1_HEX_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-SHA256SUM_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})(?:\s+\*?(.+))?$")
+SHA1_HEX_RE = re.compile(r"\A[0-9a-fA-F]{40}\Z", re.ASCII)
+SHA256_HEX_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z", re.ASCII)
+SHA256SUM_LINE_RE = re.compile(r"\A([0-9a-fA-F]{64})(?:[ \t]+\*?([^\r\n]+))?\Z", re.ASCII)
+
+
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
 
 
 class Phase1GateError(ValueError):
@@ -432,15 +440,21 @@ def validate_qpr2_lock(
             )
 
     if expected_sha256 is not None:
-        clean_expected = expected_sha256.strip().lower()
-        if not SHA256_HEX_RE.fullmatch(clean_expected):
+        if _contains_control_chars(expected_sha256):
             errors.append(
-                f"A17-B09: expected_sha256 inválido (esperado 64 hex): {expected_sha256!r}"
+                f"A17-B09: expected_sha256 inválido (esperado 64 hex sem caracteres de controle): "
+                f"{expected_sha256!r}"
             )
-        elif not hmac.compare_digest(actual_sha256, clean_expected):
-            errors.append(
-                f"A17-B09: divergência de SHA-256 esperado: esperado {clean_expected}, calculado {actual_sha256}"
-            )
+        else:
+            clean_expected = expected_sha256.strip().lower()
+            if not SHA256_HEX_RE.fullmatch(clean_expected):
+                errors.append(
+                    f"A17-B09: expected_sha256 inválido (esperado 64 hex): {expected_sha256!r}"
+                )
+            elif not hmac.compare_digest(actual_sha256, clean_expected):
+                errors.append(
+                    f"A17-B09: divergência de SHA-256 esperado: esperado {clean_expected}, calculado {actual_sha256}"
+                )
 
     project_count = 0
     try:
@@ -480,7 +494,8 @@ def validate_qpr2_lock(
                 for idx, proj in enumerate(projects):
                     name = (proj.attrib.get("name") or "").strip()
                     path = (proj.attrib.get("path") or name).strip()
-                    revision = (proj.attrib.get("revision") or "").strip()
+                    raw_revision = proj.attrib.get("revision") or ""
+                    revision = raw_revision.strip()
                     proj_label = name or path or f"project[{idx}]"
 
                     if not name:
@@ -496,10 +511,12 @@ def validate_qpr2_lock(
                         errors.append(
                             f"A17-B09: projeto {proj_label!r} sem atributo 'revision' fixado em SHA-1"
                         )
-                    elif not SHA1_HEX_RE.fullmatch(revision):
+                    elif _contains_control_chars(raw_revision) or not SHA1_HEX_RE.fullmatch(
+                        revision
+                    ):
                         errors.append(
                             f"A17-B09: projeto {proj_label!r} com 'revision' não fixada em SHA-1 "
-                            f"completo de 40 caracteres hex: {revision!r}"
+                            f"completo de 40 caracteres hex: {raw_revision!r}"
                         )
 
     status = "FAIL" if errors else "PASS"
@@ -1250,6 +1267,55 @@ def _run_self_test_a17_b09(
         else f"XML com <include> não foi rejeitado: {include_res.errors}",
     )
 
+    valid_manifest_nl, _ = _write_self_test_manifest(
+        tmp_dir / "b09_trailing_nl_expected",
+        "valid_nl.xml",
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<manifest>\n"
+        '  <project path="build/soong" name="platform/build/soong" '
+        'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821" />\n'
+        "</manifest>\n",
+    )
+    actual_valid_digest = hashlib.sha256(valid_manifest_nl.read_bytes()).hexdigest()
+    nl_sha_res = validate_qpr2_lock(
+        valid_manifest_nl,
+        expected_sha256=f"{actual_valid_digest}\n",
+        require_lock=True,
+    )
+    nl_sha_ok = nl_sha_res.status == "FAIL" and any(
+        "expected_sha256 inválido" in err for err in nl_sha_res.errors
+    )
+    record(
+        "A17-B09",
+        "reject_trailing_newline_expected_sha256",
+        nl_sha_ok,
+        "expected_sha256 com trailing newline rejeitado em modo fail-closed"
+        if nl_sha_ok
+        else f"expected_sha256 com trailing newline não foi rejeitado: {nl_sha_res.errors}",
+    )
+
+    nl_rev_manifest, nl_rev_sha = _write_self_test_manifest(
+        tmp_dir / "b09_trailing_nl_rev",
+        "nl_rev.xml",
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<manifest>\n"
+        '  <project path="build/soong" name="platform/build/soong" '
+        'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821&#10;" />\n'
+        "</manifest>\n",
+    )
+    nl_rev_res = validate_qpr2_lock(nl_rev_manifest, nl_rev_sha, require_lock=True)
+    nl_rev_ok = nl_rev_res.status == "FAIL" and any(
+        "não fixada em SHA-1 completo" in err for err in nl_rev_res.errors
+    )
+    record(
+        "A17-B09",
+        "reject_trailing_newline_revision",
+        nl_rev_ok,
+        "revision com trailing newline rejeitada em modo fail-closed"
+        if nl_rev_ok
+        else f"revision com trailing newline não foi rejeitada: {nl_rev_res.errors}",
+    )
+
 
 def _run_self_test_a17_b02_b10(
     repo_root: Path,
@@ -1534,14 +1600,41 @@ def _run_self_test_a17_b03(
         else f"arquivo .te em system/sepolicy/ não foi rejeitado: {sepolicy_res.errors}",
     )
 
+    gm45k_codename_paths = (
+        ("gm45k", "device/arkhe/common/gm45k.bp"),
+        ("grizzly", "device/arkhe/common/grizzly_overlay.xml"),
+        ("malibu", "device/arkhe/common/malibu_hal.aidl"),
+    )
+    codename_path_failures: list[str] = []
+    for token, changed_path in gm45k_codename_paths:
+        res = validate_gki_kmi_non_interference(repo_root, changed_paths=[changed_path])
+        if res.status != "FAIL" or not any(
+            "A17-B03" in err and "DEVICE_TARGET_NOT_SELECTED" in err and f"({token})" in err
+            for err in res.errors
+        ):
+            codename_path_failures.append(f"{changed_path}: {res.errors}")
+    codename_paths_ok = not codename_path_failures
+    record(
+        "A17-B03",
+        "reject_gm45k_grizzly_malibu_changed_paths",
+        codename_paths_ok,
+        "caminhos proibidos gm45k/grizzly/malibu rejeitados com A17-B03 sob DEVICE_TARGET_NOT_SELECTED"
+        if codename_paths_ok
+        else f"caminhos gm45k/grizzly/malibu não foram rejeitados: {codename_path_failures}",
+    )
+
     aidl_src = repo_root / AIDL_ROOT_REL
     if not aidl_src.is_dir():
-        record(
-            "A17-B03",
+        for vector_name in (
             "reject_hardcoded_soc_reference_in_phase1_contract",
-            False,
-            f"diretório AIDL base ausente em {aidl_src}",
-        )
+            "reject_gm45k_grizzly_malibu_content_in_aidl",
+        ):
+            record(
+                "A17-B03",
+                vector_name,
+                False,
+                f"diretório AIDL base ausente em {aidl_src}",
+            )
     else:
         ws_soc = tmp_dir / "b03_hardcoded_soc_contract"
         shutil.copytree(aidl_src, ws_soc / AIDL_ROOT_REL)
@@ -1563,6 +1656,35 @@ def _run_self_test_a17_b03(
             "referência hardcoded de SoC/dispositivo em contrato genérico Fase 1 rejeitada em modo fail-closed"
             if soc_ok
             else f"referência hardcoded de SoC/dispositivo não foi rejeitada: {soc_res.errors}",
+        )
+
+        ws_codenames = tmp_dir / "b03_gm45k_grizzly_malibu_aidl"
+        shutil.copytree(aidl_src, ws_codenames / AIDL_ROOT_REL)
+        aidl_target = ws_codenames / AIDL_PKG_DIR_REL / "IUpdateManager.aidl"
+        aidl_orig = aidl_target.read_text(encoding="utf-8")
+        aidl_mutated = aidl_orig + "\n// Alvo proibido: GM45K / grizzly / malibu\n"
+        aidl_target.write_text(aidl_mutated, encoding="utf-8")
+        codenames_res = validate_gki_kmi_non_interference(ws_codenames)
+        codenames_ok = (
+            aidl_mutated != aidl_orig
+            and codenames_res.status == "FAIL"
+            and any(
+                "A17-B03" in err and "referência a GM45K" in err for err in codenames_res.errors
+            )
+            and any(
+                "A17-B03" in err and "referência a grizzly" in err for err in codenames_res.errors
+            )
+            and any(
+                "A17-B03" in err and "referência a malibu" in err for err in codenames_res.errors
+            )
+        )
+        record(
+            "A17-B03",
+            "reject_gm45k_grizzly_malibu_content_in_aidl",
+            codenames_ok,
+            "referências GM45K/grizzly/malibu em conteúdo .aidl rejeitadas com A17-B03 em modo fail-closed"
+            if codenames_ok
+            else f"referências GM45K/grizzly/malibu em .aidl não foram rejeitadas: {codenames_res.errors}",
         )
 
 

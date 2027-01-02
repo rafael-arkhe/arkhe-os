@@ -1056,3 +1056,55 @@ def test_contracts_guard_activates_phase1_gate_self_test_under_python_O() -> Non
     assert REQUIRED_PHASE1_SELF_TEST_CMD not in _extract_active_run_commands(commented), (
         "FAIL_CLOSED: mutação negativa inválida — comentar `--self-test` deve falhar a verificação."
     )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_phase1_gate_rejects_trailing_newline_and_control_chars_on_digests(
+    tmp_path: Path,
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em expected_sha256 e revision SHA-1."""
+    import hashlib
+
+    gate = _load_phase1_gate_module()
+    manifest_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<manifest>\n"
+        '  <project path="build/soong" name="platform/build/soong" '
+        'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821" />\n'
+        "</manifest>\n"
+    )
+    manifest_path = tmp_path / f"locked_{ord(suffix)}.xml"
+    manifest_path.write_text(manifest_xml, encoding="utf-8")
+    actual_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+
+    res_sha = gate.validate_qpr2_lock(
+        manifest_path,
+        expected_sha256=f"{actual_sha}{suffix}",
+        require_lock=True,
+    )
+    if res_sha.status != "FAIL":
+        raise AssertionError(
+            f"expected_sha256 com {suffix!r} deve falhar fechado, obtido status={res_sha.status!r}"
+        )
+
+    if suffix != "\x00":
+        xml_entity = "&#10;" if suffix == "\n" else "&#13;"
+        bad_rev_path = tmp_path / f"bad_rev_{ord(suffix)}.xml"
+        bad_rev_path.write_text(
+            manifest_xml.replace(
+                'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821"',
+                f'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821{xml_entity}"',
+            ),
+            encoding="utf-8",
+        )
+        bad_rev_sha = hashlib.sha256(bad_rev_path.read_bytes()).hexdigest()
+        res_rev = gate.validate_qpr2_lock(
+            bad_rev_path,
+            expected_sha256=bad_rev_sha,
+            require_lock=True,
+        )
+        if res_rev.status != "FAIL":
+            raise AssertionError(
+                f"revision com {suffix!r} deve falhar fechado, obtido status={res_rev.status!r}"
+            )

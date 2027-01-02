@@ -120,16 +120,22 @@
     },
     "previous_artifact_digest": {
       "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
       "pattern": "^sha256:[0-9a-f]{64}$",
       "description": "Digest SHA-256 canônico do artefato atualmente em vigor antes da mudança."
     },
     "candidate_artifact_digest": {
       "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
       "pattern": "^sha256:[0-9a-f]{64}$",
       "description": "Digest SHA-256 canônico imutável do artefato candidato submetido à aprovação."
     },
     "rollback_artifact_digest": {
       "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
       "pattern": "^sha256:[0-9a-f]{64}$",
       "description": "Digest SHA-256 canônico verificado do artefato de rollback determinístico."
     },
@@ -195,6 +201,8 @@
             },
             "merge_commit_digest": {
               "type": "string",
+              "minLength": 71,
+              "maxLength": 71,
               "pattern": "^sha256:[0-9a-f]{64}$",
               "description": "Digest SHA-256 canônico do commit ou artefato atestado no merge."
             },
@@ -259,6 +267,8 @@
             },
             "auth_decision_digest": {
               "type": "string",
+              "minLength": 71,
+              "maxLength": 71,
               "pattern": "^sha256:[0-9a-f]{64}$",
               "description": "Digest SHA-256 canônico da decisão de autorização."
             }
@@ -389,6 +399,8 @@
               },
               "merge_commit_digest": {
                 "type": "string",
+                "minLength": 71,
+                "maxLength": 71,
                 "pattern": "^sha256:[0-9a-f]{64}$"
               },
               "attester_authority": {
@@ -427,6 +439,8 @@
               },
               "auth_decision_digest": {
                 "type": "string",
+                "minLength": 71,
+                "maxLength": 71,
                 "pattern": "^sha256:[0-9a-f]{64}$"
               }
             }

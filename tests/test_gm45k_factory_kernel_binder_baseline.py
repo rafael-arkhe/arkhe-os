@@ -816,6 +816,128 @@ def test_gm45k_readonly_validator_rejects_duplicate_json_keys_and_non_ascii_cont
     assert json.loads(proc_nl.stdout)["valid"] is False
 
 
+def test_gm45k_readonly_validator_rejects_trailing_newlines_in_physical_fields(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor fail-closed: rejeita \\n e \\r finais em ro.product.device, uname_a e demais campos físicos."""
+    base = _make_valid_gm45k_readonly_bundle(full_closure=False)
+    physical_fields: tuple[tuple[str, str], ...] = (
+        ("device_identity", "ro.product.device"),
+        ("device_identity", "ro.boot.hardware.revision"),
+        ("device_identity", "ro.build.fingerprint"),
+        ("device_identity", "ro.build.version.release"),
+        ("device_identity", "ro.build.version.sdk"),
+        ("kernel_evidence", "uname_a"),
+        ("kernel_evidence", "proc_version"),
+        ("kernel_evidence", "kmi_branch_observed"),
+    )
+
+    for section_name, field_name in physical_fields:
+        for suffix_label, suffix in (("lf", "\n"), ("cr", "\r")):
+            mutated = copy.deepcopy(base)
+            mutated[section_name][field_name] = f"{mutated[section_name][field_name]}{suffix}"
+            bundle_path = tmp_path / f"gm45k_{section_name}_{field_name}_{suffix_label}.json"
+            bundle_path.write_text(json.dumps(mutated), encoding="utf-8")
+
+            proc = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+            assert proc.returncode == 1, (
+                f"FAIL_CLOSED: {section_name}.{field_name} com {suffix!r} final deveria ser rejeitado "
+                f"(rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+            )
+            report = json.loads(proc.stdout)
+            assert report["valid"] is False
+            assert any(
+                f"{section_name}.{field_name}" in err and "quebras de linha" in err
+                for err in report["errors"]
+            ), f"erro esperado ausente para {section_name}.{field_name}: {report['errors']!r}"
+            assert all(
+                report["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED"
+                for i in range(1, 5)
+            )
+
+
+def test_gm45k_rejects_nul_and_c0_control_bytes(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed (compatível com python3 -O): rejeita \\x00, \\x1b, \\t e \\x7f nos 8 campos físicos."""
+    base = _make_valid_gm45k_readonly_bundle(full_closure=False)
+    physical_fields: tuple[tuple[str, str], ...] = (
+        ("device_identity", "ro.product.device"),
+        ("device_identity", "ro.boot.hardware.revision"),
+        ("device_identity", "ro.build.fingerprint"),
+        ("device_identity", "ro.build.version.release"),
+        ("device_identity", "ro.build.version.sdk"),
+        ("kernel_evidence", "uname_a"),
+        ("kernel_evidence", "proc_version"),
+        ("kernel_evidence", "kmi_branch_observed"),
+    )
+
+    for section_name, field_name in physical_fields:
+        for suffix_label, suffix in (
+            ("nul", "\x00"),
+            ("esc", "\x1b"),
+            ("tab", "\t"),
+            ("del", "\x7f"),
+        ):
+            mutated = copy.deepcopy(base)
+            mutated[section_name][field_name] = f"{mutated[section_name][field_name]}{suffix}"
+            bundle_path = tmp_path / f"gm45k_c0_{section_name}_{field_name}_{suffix_label}.json"
+            bundle_path.write_text(json.dumps(mutated), encoding="utf-8")
+
+            proc = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+            if proc.returncode != 1:
+                raise AssertionError(
+                    f"FAIL_CLOSED: {section_name}.{field_name} com {suffix!r} deveria ser rejeitado "
+                    f"(rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+                )
+            report = json.loads(proc.stdout)
+            if report.get("valid") is not False:
+                raise AssertionError(
+                    f"FAIL_CLOSED: {section_name}.{field_name} com {suffix!r} deveria emitir valid=False: {report!r}"
+                )
+            if not any(
+                f"{section_name}.{field_name}" in err and "controle C0" in err
+                for err in report.get("errors", [])
+            ):
+                raise AssertionError(
+                    f"erro de controle C0 esperado ausente para {section_name}.{field_name}: "
+                    f"{report.get('errors')!r}"
+                )
+            if not all(
+                report["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED"
+                for i in range(1, 5)
+            ):
+                raise AssertionError(
+                    f"todos os GM-CLOSE-01..04 devem ficar BLOCKED para {section_name}.{field_name}: "
+                    f"{report['gm_close_status']!r}"
+                )
+
+    # Verifica que --self-test --json sob python3 -O inclui e aprova o vetor negativo C0
+    self_test_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(REPO_ROOT / VALIDATOR_SCRIPT_REL_PATH),
+            "--self-test",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if self_test_proc.returncode != 0:
+        raise AssertionError(self_test_proc.stdout + self_test_proc.stderr)
+    self_test_report = json.loads(self_test_proc.stdout)
+    if self_test_report.get("passed") is not True:
+        raise AssertionError(f"FAIL_CLOSED: --self-test deveria passar: {self_test_report!r}")
+    checks_by_name = {entry["name"]: entry for entry in self_test_report.get("checks", [])}
+    c0_vector = "reject_c0_control_chars_in_device_and_kernel_fields"
+    if c0_vector not in checks_by_name:
+        raise AssertionError(f"vetor obrigatório ausente em --self-test: {c0_vector}")
+    if checks_by_name[c0_vector].get("passed") is not True:
+        raise AssertionError(
+            f"vetor {c0_vector} falhou em --self-test: {checks_by_name[c0_vector]!r}"
+        )
+
+
 def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path: Path) -> None:
     """Executa `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json` via subprocess."""
     cmd = [
@@ -848,6 +970,7 @@ def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path:
         "reject_undue_kmi_android17_deduction_gm_i02",
         "reject_duplicate_json_key_and_non_finite_constant",
         "reject_control_and_non_ascii_whitespace_commands",
+        "reject_trailing_newline_in_device_and_kernel_fields",
     )
     for vector_name in expected_vectors:
         assert vector_name in checks_by_name, (

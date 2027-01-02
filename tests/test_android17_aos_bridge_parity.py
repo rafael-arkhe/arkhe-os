@@ -749,23 +749,19 @@ def validate_asfc_serialization_fencing_readonly_ref(
     schema_locks = x_arkhe["epistemic_locks"]
     if (
         not isinstance(epistemic_locks, dict)
-        or epistemic_locks.get("epistemic_status") != schema_locks["epistemic_status"]
+        or epistemic_locks != schema_locks
         or epistemic_locks.get("epistemic_status") != "SPECIFIED_DRAFT"
-        or epistemic_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY")
-        != schema_locks["CROSS_CONTRACT_SEMANTIC_CONSISTENCY"]
         or epistemic_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
-        or epistemic_locks.get("FORMAL_VERIFICATION") != schema_locks["FORMAL_VERIFICATION"]
         or epistemic_locks.get("FORMAL_VERIFICATION") != "NOT_PERFORMED"
-        or epistemic_locks.get("IMPLEMENTATION") != "IMPLEMENTATION_NOT_AUTHORIZED"
-        or epistemic_locks.get("FREEZE") != schema_locks["FREEZE"]
+        or epistemic_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED"
         or epistemic_locks.get("FREEZE") != "NOT_AUTHORIZED"
     ):
         raise ValueError(
             "FAIL_CLOSED: travas epistêmicas em aos_asfc_serialization_fencing_ref devem "
-            "preservar epistemic_status=SPECIFIED_DRAFT, "
+            "preservar paridade literal com ASFC-v0.1 (epistemic_status=SPECIFIED_DRAFT, "
             "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, "
             "FORMAL_VERIFICATION=NOT_PERFORMED, "
-            "IMPLEMENTATION=IMPLEMENTATION_NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED"
+            "IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED)"
         )
 
     semantics = asfc_ref.get("semantics")
@@ -858,6 +854,14 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
     asfc_schema = load_asfc_schema()
     assert "asfc_v01_ref" not in bridge
     validate_asfc_serialization_fencing_readonly_ref(bridge, asfc_schema)
+    assert (
+        bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]
+        == asfc_schema["x-arkhe-contract"]["epistemic_locks"]
+    )
+    assert (
+        bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]["IMPLEMENTATION"]
+        == "NOT_AUTHORIZED"
+    )
 
     duplicated_ref = copy.deepcopy(bridge)
     duplicated_ref["asfc_v01_ref"] = copy.deepcopy(bridge["aos_asfc_serialization_fencing_ref"])
@@ -913,6 +917,7 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
         ("CROSS_CONTRACT_SEMANTIC_CONSISTENCY", "ESTABLISHED"),
         ("FORMAL_VERIFICATION", "VERIFIED"),
         ("IMPLEMENTATION", "AUTHORIZED"),
+        ("IMPLEMENTATION", "IMPLEMENTATION_NOT_AUTHORIZED"),
         ("FREEZE", "AUTHORIZED"),
     ):
         drifted_locks = copy.deepcopy(bridge)
@@ -929,12 +934,20 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
     with pytest.raises(ValueError, match="SYNCHRONOUS_AUTHORITATIVE"):
         validate_asfc_serialization_fencing_readonly_ref(drifted_plane_map, asfc_schema)
 
+    drifted_impl_lock = copy.deepcopy(bridge)
+    drifted_impl_lock["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]["IMPLEMENTATION"] = (
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+    )
+    with pytest.raises(ValueError, match="IMPLEMENTATION=NOT_AUTHORIZED"):
+        validate_asfc_serialization_fencing_readonly_ref(drifted_impl_lock, asfc_schema)
+
     # Verifica que o CLI SPT-Txn também rejeita fail-closed sob python3 -O quando ASFC-v0.1 deriva
     # ou quando a chave duplicada asfc_v01_ref é reintroduzida.
     script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
     for filename, mutated_payload in (
         ("drifted_asfc_bridge.json", drifted_fencing_schema_id),
         ("duplicated_asfc_bridge.json", duplicated_ref),
+        ("drifted_asfc_impl_lock_bridge.json", drifted_impl_lock),
     ):
         tampered_bridge_path = tmp_path / filename
         tampered_bridge_path.write_text(json.dumps(mutated_payload), encoding="utf-8")
@@ -963,6 +976,24 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
             for code in vec.get("observed_codes", [])
         }
         assert "AND_SPT_BRIDGE_PARITY_MISMATCH" in observed_vector_codes
+
+    # Verifica que --self-test --json sob python3 -O inclui e aprova os vetores negativos ASFC-v0.1
+    clean_self_test = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert clean_self_test.returncode == 0, clean_self_test.stdout + clean_self_test.stderr
+    clean_report = json.loads(clean_self_test.stdout)
+    assert clean_report.get("passed") is True
+    clean_vectors = {
+        vec["name"]: vec for vec in clean_report.get("self_test_summary", {}).get("vectors", [])
+    }
+    assert "negative_asfc_v01_duplicate_key_coexistence" in clean_vectors
+    assert clean_vectors["negative_asfc_v01_duplicate_key_coexistence"]["passed"] is True
+    assert "negative_asfc_v01_epistemic_lock_drift" in clean_vectors
+    assert clean_vectors["negative_asfc_v01_epistemic_lock_drift"]["passed"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -1455,6 +1486,10 @@ def test_spt_txn_cli_verifier_rejects_degenerate_digest_nonce_and_allow_with_den
         "negative_degenerate_all_zero_arguments_digest",
         "negative_degenerate_all_zero_nonce",
         "negative_allow_with_non_null_denial_reason",
+        "negative_trailing_newline_arguments_digest",
+        "negative_trailing_newline_all_zero_arguments_digest",
+        "negative_trailing_newline_nonce",
+        "negative_trailing_newline_all_zero_nonce",
     ):
         assert expected_vector in vectors_by_name
         assert vectors_by_name[expected_vector]["passed"] is True
@@ -1525,29 +1560,20 @@ def test_spt_txn_cli_verifier_rejects_newlines_and_trailing_newline_all_zero_byp
 
     cases: list[tuple[str, dict[str, Any], str]] = []
 
-    zero_digest_nl = copy.deepcopy(base_payload)
-    zero_digest_nl["arguments_digest"] = f"sha256:{'0' * 64}\n"
-    cases.append(("zero_digest_trailing_lf", zero_digest_nl, "/arguments_digest"))
-
-    zero_nonce_nl = copy.deepcopy(base_payload)
-    zero_nonce_nl["nonce"] = f"{'0' * 32}\n"
-    cases.append(("zero_nonce_trailing_lf", zero_nonce_nl, "/nonce"))
-
-    nonzero_digest_nl = copy.deepcopy(base_payload)
-    nonzero_digest_nl["arguments_digest"] = f"sha256:{'a' * 64}\n"
-    cases.append(("nonzero_digest_trailing_lf", nonzero_digest_nl, "/arguments_digest"))
-
-    nonzero_nonce_nl = copy.deepcopy(base_payload)
-    nonzero_nonce_nl["nonce"] = "0123456789abcdef0123456789abcdef\n"
-    cases.append(("nonzero_nonce_trailing_lf", nonzero_nonce_nl, "/nonce"))
-
-    root_lf = copy.deepcopy(base_payload)
-    root_lf["spt_txn_id"] = "spt-txn-newline-probe-001\n"
-    cases.append(("root_scalar_lf", root_lf, "/spt_txn_id"))
-
-    root_cr = copy.deepcopy(base_payload)
-    root_cr["capability_id"] = "cap-android17-newline\rprobe-001"
-    cases.append(("root_scalar_cr", root_cr, "/capability_id"))
+    for case_name, field_name, bad_value in (
+        ("zero_digest_trailing_lf", "arguments_digest", f"sha256:{'0' * 64}\n"),
+        ("zero_nonce_trailing_lf", "nonce", f"{'0' * 32}\n"),
+        ("nonzero_digest_trailing_lf", "arguments_digest", f"sha256:{'a' * 64}\n"),
+        ("nonzero_digest_trailing_cr", "arguments_digest", f"sha256:{'a' * 64}\r"),
+        ("nonzero_nonce_trailing_lf", "nonce", "0123456789abcdef0123456789abcdef\n"),
+        ("nonzero_nonce_trailing_cr", "nonce", "0123456789abcdef0123456789abcdef\r"),
+        ("root_scalar_lf", "spt_txn_id", "spt-txn-newline-probe-001\n"),
+        ("root_scalar_trailing_cr", "spt_txn_id", "spt-txn-newline-probe-001\r"),
+        ("root_scalar_cr", "capability_id", "cap-android17-newline\rprobe-001"),
+    ):
+        mutated = copy.deepcopy(base_payload)
+        mutated[field_name] = bad_value
+        cases.append((case_name, mutated, f"/{field_name}"))
 
     nested_boot_id_lf = copy.deepcopy(base_payload)
     nested_boot_id_lf["process_start_identity"]["boot_id"] = (
@@ -1570,6 +1596,10 @@ def test_spt_txn_cli_verifier_rejects_newlines_and_trailing_newline_all_zero_byp
     proof_key_crlf = copy.deepcopy(base_payload)
     proof_key_crlf["binding_proof"]["key_id"] = "arkhe-p2-ed25519-k1\r\n"
     cases.append(("proof_key_crlf", proof_key_crlf, "/binding_proof/key_id"))
+
+    proof_value_lf = copy.deepcopy(base_payload)
+    proof_value_lf["binding_proof"]["value"] = "cose-sign1-ed25519-probe\n"
+    cases.append(("proof_value_lf", proof_value_lf, "/binding_proof/value"))
 
     for case_name, mutated_payload, expected_path in cases:
         payload_path = tmp_path / f"spt_{case_name}.json"
@@ -1631,9 +1661,249 @@ def test_spt_txn_cli_verifier_rejects_newlines_and_trailing_newline_all_zero_byp
         vec["name"]: vec for vec in self_test_report.get("self_test_summary", {}).get("vectors", [])
     }
     for expected_vector in (
+        "negative_trailing_newline_arguments_digest",
         "negative_trailing_newline_all_zero_arguments_digest",
+        "negative_trailing_newline_nonce",
         "negative_trailing_newline_all_zero_nonce",
         "negative_crlf_in_textual_scalar_field",
+    ):
+        if expected_vector not in vectors_by_name:
+            raise AssertionError(
+                f"vetor negativo esperado ausente em --self-test: {expected_vector}"
+            )
+        if vectors_by_name[expected_vector].get("passed") is not True:
+            raise AssertionError(
+                f"vetor negativo {expected_vector} falhou em --self-test: "
+                f"{vectors_by_name[expected_vector]!r}"
+            )
+
+
+def test_spt_txn_rejects_self_delegation_and_c0_controls(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed (compatível com python3 -O): rejeita auto-delegação, delegable+max_depth=0 e controles C0."""
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    if not script_path.is_file():
+        raise AssertionError(f"FAIL_CLOSED: verificador CLI ausente: {script_path}")
+
+    base_payload: dict[str, Any] = {
+        "schema_version": "aos.android17.spt-txn.issuance.v0.1",
+        "contract_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+        "immutable_contract_refs": {
+            "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "pqc_transition_policy": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+            ),
+        },
+        "spt_txn_id": "spt-txn-deleg-c0-probe-001",
+        "representation_mode": "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
+        "decision": "ALLOW",
+        "denial_reason": None,
+        "bound_principal_id": "arkhe:android17:u0:app10142",
+        "capability_id": "cap-android17-deleg-c0-probe-001",
+        "issuer_id": "arkhe:p2:capability-authority:android17",
+        "policy_version": "policy-android17-2026.01",
+        "authority_scope": {
+            "resource_scope": "service:arkhe.telemetry/readout",
+            "permitted_actions": ["read_status"],
+            "scope_validation_profile_id": "aos-scope-profile-android17",
+            "scope_validation_profile_version": "0.1.0",
+        },
+        "arguments_digest": f"sha256:{'a' * 64}",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 1_000_000_000,
+            "boot_id": "boot-00000000-0000-4000-8000-000000000001",
+        },
+        "issued_at_monotonic_ns": 10_000_000_000,
+        "monotonic_deadline_ns": 10_060_000_000,
+        "ttl_ns": 60_000_000,
+        "max_uses": 1,
+        "atomic_reservation_required": True,
+        "delegable": False,
+        "parent_capability_id": None,
+        "delegation_depth": 0,
+        "max_delegation_depth": 2,
+        "revocation_binding": {
+            "revocation_handle": "rev:android17:cap-android17-deleg-c0-probe-001",
+            "revocation_epoch": 1,
+            "revocation_check_mode": "SYNCHRONOUS_AUTHORITATIVE",
+            "cache_override_permitted": False,
+            "fail_closed_result_code": "AUTHORIZATION_INDETERMINATE",
+        },
+        "approval_reference": None,
+        "opaque_handle_ref": None,
+        "binding_proof": {
+            "algorithm": "EdDSA",
+            "key_id": "arkhe-p2-ed25519-k1",
+            "value": "cose-sign1-ed25519-probe",
+        },
+    }
+
+    cases: list[tuple[str, dict[str, Any], str, str]] = []
+
+    # 1. Ciclo de auto-delegação (parent_capability_id == capability_id)
+    self_deleg = copy.deepcopy(base_payload)
+    self_deleg["delegable"] = True
+    self_deleg["delegation_depth"] = 1
+    self_deleg["max_delegation_depth"] = 2
+    self_deleg["parent_capability_id"] = self_deleg["capability_id"]
+    cases.append(
+        (
+            "self_delegation_cycle",
+            self_deleg,
+            "AND_SPT_DELEGATION_DEPTH_EXCEEDED",
+            "/parent_capability_id",
+        )
+    )
+
+    # 2. Contradição delegable=True com max_delegation_depth=0
+    deleg_zero = copy.deepcopy(base_payload)
+    deleg_zero["delegable"] = True
+    deleg_zero["delegation_depth"] = 0
+    deleg_zero["max_delegation_depth"] = 0
+    deleg_zero["parent_capability_id"] = None
+    cases.append(
+        (
+            "delegable_with_zero_max_depth",
+            deleg_zero,
+            "AND_SPT_DELEGATION_DEPTH_EXCEEDED",
+            "/max_delegation_depth",
+        )
+    )
+
+    # 3. Controles C0 (\x00, \x1b, \t, \x7f) nos 14 campos escalares textuais do payload SPT-Txn
+    c0_root_cases = (
+        ("spt_txn_id_nul", "spt_txn_id", "spt-txn-deleg-c0-probe-001\x00"),
+        ("bound_principal_esc", "bound_principal_id", "arkhe:android17:u0:app10142\x1b"),
+        ("capability_id_tab", "capability_id", "cap-android17\tdeleg-c0-probe-001"),
+        ("issuer_id_del", "issuer_id", "arkhe:p2:capability-authority:android17\x7f"),
+        ("policy_version_nul", "policy_version", "policy-android17-2026.01\x00"),
+        ("arguments_digest_nul", "arguments_digest", f"sha256:{'a' * 64}\x00"),
+        ("nonce_esc", "nonce", "0123456789abcdef0123456789abcdef\x1b"),
+    )
+    for case_name, field_name, bad_value in c0_root_cases:
+        mutated = copy.deepcopy(base_payload)
+        mutated[field_name] = bad_value
+        cases.append((case_name, mutated, "AND_SPT_SCHEMA_ERROR", f"/{field_name}"))
+
+    nested_c0_targets: tuple[tuple[str, tuple[Any, ...], str, str], ...] = (
+        (
+            "resource_scope_nul",
+            ("authority_scope", "resource_scope"),
+            "service:arkhe.telemetry/readout\x00",
+            "/authority_scope/resource_scope",
+        ),
+        (
+            "permitted_actions_tab",
+            ("authority_scope", "permitted_actions", 0),
+            "read_status\t",
+            "/authority_scope/permitted_actions/0",
+        ),
+        (
+            "scope_profile_id_esc",
+            ("authority_scope", "scope_validation_profile_id"),
+            "aos-scope-profile-android17\x1b",
+            "/authority_scope/scope_validation_profile_id",
+        ),
+        (
+            "scope_profile_ver_del",
+            ("authority_scope", "scope_validation_profile_version"),
+            "0.1.0\x7f",
+            "/authority_scope/scope_validation_profile_version",
+        ),
+        (
+            "boot_id_nul",
+            ("process_start_identity", "boot_id"),
+            "boot-00000000-0000-4000-8000-000000000001\x00",
+            "/process_start_identity/boot_id",
+        ),
+        (
+            "revocation_handle_esc",
+            ("revocation_binding", "revocation_handle"),
+            "rev:android17:cap-android17-deleg-c0-probe-001\x1b",
+            "/revocation_binding/revocation_handle",
+        ),
+        (
+            "binding_proof_key_tab",
+            ("binding_proof", "key_id"),
+            "arkhe-p2-ed25519-k1\t",
+            "/binding_proof/key_id",
+        ),
+        (
+            "binding_proof_val_nul",
+            ("binding_proof", "value"),
+            "cose-sign1-ed25519-probe\x00",
+            "/binding_proof/value",
+        ),
+    )
+    for case_name, key_path, bad_value, expected_pointer in nested_c0_targets:
+        mutated = copy.deepcopy(base_payload)
+        cursor: Any = mutated
+        for step in key_path[:-1]:
+            cursor = cursor[step]
+        cursor[key_path[-1]] = bad_value
+        cases.append((case_name, mutated, "AND_SPT_SCHEMA_ERROR", expected_pointer))
+
+    for case_name, mutated_payload, expected_code, expected_path in cases:
+        payload_path = tmp_path / f"spt_c0_{case_name}.json"
+        payload_path.write_text(json.dumps(mutated_payload), encoding="utf-8")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-O",
+                str(script_path),
+                "--payload",
+                str(payload_path),
+                "--evaluation-date",
+                "2027-12-31",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 1:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deveria falhar fechado (rc={proc.returncode}): "
+                f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+            )
+        report = json.loads(proc.stdout)
+        if report.get("passed") is not False:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deveria emitir passed=False: {report!r}"
+            )
+        if report.get("python_optimize") is not True:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deve rodar sob python3 -O: {report!r}"
+            )
+        if not any(
+            v.get("code") == expected_code and v.get("path") == expected_path
+            for v in report.get("violations", [])
+        ):
+            raise AssertionError(
+                f"violação {expected_code} esperada em {expected_path} ausente para "
+                f"{case_name}: {report.get('violations')!r}"
+            )
+
+    # Verifica que --self-test --json sob python3 -O inclui e aprova os 3 novos vetores negativos
+    self_test_proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if self_test_proc.returncode != 0:
+        raise AssertionError(self_test_proc.stdout + self_test_proc.stderr)
+    self_test_report = json.loads(self_test_proc.stdout)
+    if self_test_report.get("passed") is not True:
+        raise AssertionError(f"FAIL_CLOSED: --self-test deveria passar: {self_test_report!r}")
+    vectors_by_name = {
+        vec["name"]: vec for vec in self_test_report.get("self_test_summary", {}).get("vectors", [])
+    }
+    for expected_vector in (
+        "negative_self_delegation_cycle",
+        "negative_delegable_with_zero_max_depth",
+        "negative_c0_control_char_in_scalar",
     ):
         if expected_vector not in vectors_by_name:
             raise AssertionError(

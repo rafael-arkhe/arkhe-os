@@ -423,6 +423,37 @@ def test_asfc_verifier_cli_self_test_validates_ucf_boundary_contracts_readonly()
 
 
 @pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_asfc_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(asfc_verifier.AsfcContractError) as exc_info:
+        asfc_verifier.loads_strict_json_object(raw_payload, f"{case_name}.json")
+    _require(
+        bool(exc_info.value.code),
+        f"AsfcContractError deve reportar código não vazio para {case_name}",
+    )
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(asfc_verifier.AsfcContractError) as file_exc:
+        asfc_verifier.load_strict_json_file(bad_file)
+    _require(
+        bool(file_exc.value.code),
+        f"load_strict_json_file deve rejeitar {case_name} com AsfcContractError",
+    )
+
+
+@pytest.mark.parametrize(
     ("case_id", "poisoned_json", "expected_code"),
     [
         ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}', "JSON_DUPLICATE_KEY"),
@@ -459,4 +490,25 @@ def test_asfc_f01_strict_json_rejects_nfc_collision_overflow_and_surrogates(
     _require(
         exc_file.value.code == expected_code,
         f"{case_id} (arquivo): esperado {expected_code!r}, obtido {exc_file.value.code!r}",
+    )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_asfc_rejects_trailing_newline_and_control_chars_on_artifact_digest(
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em immutable_artifact_bindings[0].digest."""
+    schema, _, _ = asfc_verifier.load_strict_json_file(
+        REPO_ROOT
+        / "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+    )
+    record = asfc_verifier.build_valid_record_fixture(scenario_id="ASFC-43")
+    record["immutable_artifact_bindings"][0]["digest"] = (
+        f"{record['immutable_artifact_bindings'][0]['digest']}{suffix}"
+    )
+    violations, _ = asfc_verifier.verify_record_object(schema, record)
+    codes = {v.code for v in violations}
+    _require(
+        "DEGENERATE_DIGEST_FORBIDDEN" in codes,
+        f"digest com {suffix!r} deve falhar com DEGENERATE_DIGEST_FORBIDDEN, obtido {codes!r}",
     )

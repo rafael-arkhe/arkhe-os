@@ -25,6 +25,9 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+import subprocess
+import sys
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -80,6 +83,11 @@ EXPECTED_BOUNDARY_LOOP_IDS: dict[str, str] = {
     "arkhe_biomedical_ai_loop_id": "KznDTqcAhNc",
     "arkhe_exp_qnp_loop_id": "DSqVlhPf-uU",
 }
+UTC_TIMESTAMP_RE = re.compile(
+    r"\A[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z\Z",
+    re.ASCII,
+)
 
 
 def _fail_if(condition: bool, message: str) -> None:
@@ -89,12 +97,12 @@ def _fail_if(condition: bool, message: str) -> None:
 
 
 def _build_strict_format_checker() -> FormatChecker:
-    """Constrói FormatChecker com validação RFC 3339 UTC estrita para date-time."""
+    """Constrói FormatChecker com validação RFC 3339 UTC estrita (\\A...\\Z + fullmatch)."""
     checker = FormatChecker()
 
     @checker.checks("date-time")
     def _check_strict_rfc3339_utc(value: object) -> bool:
-        if not isinstance(value, str) or not value.endswith("Z"):
+        if not isinstance(value, str) or UTC_TIMESTAMP_RE.fullmatch(value) is None:
             return False
         try:
             datetime.fromisoformat(value[:-1] + "+00:00")
@@ -825,16 +833,187 @@ def test_aaca_qnb_boundary_non_duplication_and_provenance_ref_fail_closed(
         validate_aaca_qnb_evidence_contract(tmp_path)
 
 
+def test_aaca_qnb_rejects_trailing_line_breaks_and_degenerate_digests() -> None:
+    """Bloqueia quebras de linha (\\n/\\r) e digests degenerados na Camada 1 Draft 2020-12."""
+    _, validator = _load_validator(REPO_ROOT)
+
+    for suffix_name, suffix in (("lf", "\n"), ("cr", "\r")):
+        for field_name in ("evidence_id", "artifact_digest", "recorded_at_utc", "summary"):
+            candidate = copy.deepcopy(_valid_single_lab_in_vitro_record())
+            candidate[field_name] = f"{candidate[field_name]}{suffix}"
+            _assert_rejected(
+                validator,
+                f"trailing_{suffix_name}_in_{field_name}",
+                candidate,
+            )
+
+    for degenerate_digest in (
+        "sha256:" + "0" * 64,
+        "sha256:" + "f" * 64,
+        "blake3:" + "0" * 64,
+        "blake3:" + "f" * 64,
+    ):
+        candidate = copy.deepcopy(_valid_replicated_classical_sufficient_record())
+        candidate["artifact_digest"] = degenerate_digest
+        _assert_rejected(
+            validator,
+            f"degenerate_artifact_digest_{degenerate_digest[:12]}",
+            candidate,
+        )
+
+
 def test_aaca_qnb_ci_guard_registered_under_python_o() -> None:
-    """Confirma acoplamento explícito da suíte AACA-QNB sob python3 -O em contracts-guard.yml."""
+    """Confirma acoplamento explícito da suíte e do CLI AACA-QNB sob python3 -O em contracts-guard.yml."""
     workflow_path = REPO_ROOT / WORKFLOW_REL_PATH
     _fail_if(
         not workflow_path.is_file(),
         f"FAIL_CLOSED: workflow ausente: {WORKFLOW_REL_PATH.as_posix()}",
     )
     content = workflow_path.read_text(encoding="utf-8")
-    expected_cmd = "python3 -O -m pytest tests/test_aaca_qnb_evidence_contract.py -q"
+    expected_cmd = "python3 -O -m pytest tests/test_aaca_qnb_evidence_contract.py -v"
     _fail_if(
         expected_cmd not in content,
         f"FAIL_CLOSED: passo obrigatório ausente em {WORKFLOW_REL_PATH.as_posix()}: {expected_cmd}",
+    )
+    expected_cli_cmd = "python3 -O scripts/verify_aaca_qnb_contracts.py --self-test --json"
+    _fail_if(
+        expected_cli_cmd not in content,
+        f"FAIL_CLOSED: passo obrigatório ausente em {WORKFLOW_REL_PATH.as_posix()}: {expected_cli_cmd}",
+    )
+    expected_cli_path = "'scripts/verify_aaca_qnb_contracts.py'"
+    _fail_if(
+        content.count(expected_cli_path) < 2,
+        f"FAIL_CLOSED: {expected_cli_path} ausente em push.paths/pull_request.paths de "
+        f"{WORKFLOW_REL_PATH.as_posix()}",
+    )
+
+
+def test_cli_self_test_and_check_contracts_under_python_optimized() -> None:
+    """Executa o verificador CLI offline sob python3 -O (--self-test e --check-contracts)."""
+    cli_path = REPO_ROOT / "scripts/verify_aaca_qnb_contracts.py"
+    _fail_if(not cli_path.is_file(), f"FAIL_CLOSED: verificador CLI ausente: {cli_path}")
+
+    proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--self-test", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        proc.returncode != 0,
+        f"FAIL_CLOSED: CLI --self-test falhou (rc={proc.returncode}): {proc.stdout}\n{proc.stderr}",
+    )
+    report = json.loads(proc.stdout)
+    _fail_if(report.get("status") != "PASS", f"FAIL_CLOSED: status inesperado: {report!r}")
+    _fail_if(
+        report.get("verdict") != "VERIFIED_WITHIN_DECLARED_SCOPE",
+        f"FAIL_CLOSED: verdict inesperado: {report!r}",
+    )
+    _fail_if(
+        report.get("self_test_summary", {}).get("passed") is not True,
+        f"FAIL_CLOSED: self_test_summary.passed != True: {report!r}",
+    )
+
+    check_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--check-contracts", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        check_proc.returncode != 0,
+        f"FAIL_CLOSED: CLI --check-contracts falhou (rc={check_proc.returncode}): "
+        f"{check_proc.stdout}\n{check_proc.stderr}",
+    )
+    check_report = json.loads(check_proc.stdout)
+    _fail_if(
+        check_report.get("status") != "PASS",
+        f"FAIL_CLOSED: --check-contracts status != PASS: {check_report!r}",
+    )
+
+
+def test_cli_record_mode_accepts_valid_and_rejects_invalid_newline_or_bom(tmp_path: Path) -> None:
+    """Valida --record <path> --json aceitando válido e rejeitando inválido, \\n em proveniência e BOM."""
+    cli_path = REPO_ROOT / "scripts/verify_aaca_qnb_contracts.py"
+
+    valid_path = tmp_path / "valid_qnb_record.json"
+    valid_path.write_text(
+        json.dumps(_valid_replicated_classical_sufficient_record(), indent=2),
+        encoding="utf-8",
+    )
+    ok_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--record", str(valid_path), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        ok_proc.returncode != 0,
+        f"FAIL_CLOSED: registro válido rejeitado pelo CLI: {ok_proc.stdout}\n{ok_proc.stderr}",
+    )
+    ok_report = json.loads(ok_proc.stdout)
+    _fail_if(ok_report.get("status") != "PASS", f"FAIL_CLOSED: status != PASS: {ok_report!r}")
+
+    invalid_rec = copy.deepcopy(_valid_single_lab_in_vitro_record())
+    invalid_rec["target_claim_context"] = "IN_VIVO_HUMAN"
+    invalid_path = tmp_path / "invalid_qnb_record.json"
+    invalid_path.write_text(json.dumps(invalid_rec, indent=2), encoding="utf-8")
+    bad_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--record", str(invalid_path), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(bad_proc.returncode != 1, "FAIL_CLOSED: registro inválido deveria retornar exit 1")
+    bad_report = json.loads(bad_proc.stdout)
+    _fail_if(
+        bad_report.get("status") != "FAIL_CLOSED" or bad_report.get("verdict") != "INDETERMINATE",
+        f"FAIL_CLOSED: relatório inesperado para registro inválido: {bad_report!r}",
+    )
+
+    newline_prov_rec = copy.deepcopy(_valid_single_lab_in_vitro_record())
+    newline_prov_rec["provenance"]["current_record_digest"] += "\n"
+    newline_prov_path = tmp_path / "newline_prov_qnb_record.json"
+    newline_prov_path.write_text(json.dumps(newline_prov_rec, indent=2), encoding="utf-8")
+    nl_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--record", str(newline_prov_path), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        nl_proc.returncode != 1,
+        "FAIL_CLOSED: quebra de linha final em provenance.current_record_digest deveria retornar exit 1",
+    )
+    nl_report = json.loads(nl_proc.stdout)
+    _fail_if(
+        not any(
+            v.get("code") == "L1_DISALLOWED_LINE_BREAK" for v in nl_report.get("violations", [])
+        ),
+        f"FAIL_CLOSED: código L1_DISALLOWED_LINE_BREAK ausente: {nl_report!r}",
+    )
+
+    bom_path = tmp_path / "bom_qnb_record.json"
+    bom_path.write_bytes(
+        b"\xef\xbb\xbf" + json.dumps(_valid_single_lab_in_vitro_record(), indent=2).encode("utf-8")
+    )
+    bom_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--record", str(bom_path), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(bom_proc.returncode != 1, "FAIL_CLOSED: arquivo JSON com UTF-8 BOM deveria falhar")
+    bom_report = json.loads(bom_proc.stdout)
+    _fail_if(
+        not any(
+            v.get("code") == "JSON_UTF8_BOM_FORBIDDEN" for v in bom_report.get("violations", [])
+        ),
+        f"FAIL_CLOSED: código JSON_UTF8_BOM_FORBIDDEN ausente: {bom_report!r}",
     )

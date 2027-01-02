@@ -17,14 +17,28 @@ demais bloqueios ativos em modo fail-closed.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts._strict_json_f01 import (  # noqa: E402
+    CODE_JSON_DUPLICATE_KEY,
+    CODE_JSON_NFC_KEY_COLLISION,
+    CODE_JSON_NON_FINITE,
+    CODE_JSON_UTF8_SURROGATE,
+    StrictJsonF01Error,
+    loads_strict_json_f01,
+)
+
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1.md")
 
 REQUIRED_CORE_OBJECTS: tuple[str, ...] = (
@@ -416,6 +430,30 @@ def _check_bjs_closed_objects_and_forbidden_claims(
             _check_bjs_closed_objects_and_forbidden_claims(item, f"{path}[{idx}]", errors)
 
 
+def _check_bjs_pattern_newline_guards(
+    node: Any,
+    path: str,
+    errors: list[str],
+) -> int:
+    """Verifica que todos os subschemas com pattern em $defs proíbem [\\r\\n] via not.pattern."""
+    guarded_count = 0
+    if isinstance(node, dict):
+        if "pattern" in node:
+            guarded_count += 1
+            if node.get("not") != {"pattern": "[\\r\\n]"}:
+                errors.append(
+                    f"{path}: campo com pattern sem guarda obrigatória not.pattern=[\\r\\n]"
+                )
+        for key, value in node.items():
+            if key in ("not", "if", "then", "else"):
+                continue
+            guarded_count += _check_bjs_pattern_newline_guards(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            guarded_count += _check_bjs_pattern_newline_guards(item, f"{path}[{idx}]", errors)
+    return guarded_count
+
+
 def validate_boot_attestation_json_schema_stage_artifacts(repo_root: Path) -> None:
     """Valida em modo fail-closed os 2 artefatos autorizados de ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-v0.1."""
     schema_path = repo_root / BJS_SCHEMA_REL_PATH
@@ -429,8 +467,8 @@ def validate_boot_attestation_json_schema_stage_artifacts(repo_root: Path) -> No
             f"FAIL_CLOSED: pacote de fixtures ausente: {BJS_FIXTURES_REL_PATH.as_posix()}"
         )
 
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    schema = loads_strict_json_f01(schema_path.read_text(encoding="utf-8"))
+    fixtures = loads_strict_json_f01(fixtures_path.read_text(encoding="utf-8"))
 
     if schema.get("$schema") != BJS_EXPECTED_DRAFT:
         errors.append(f"$schema inválido: {schema.get('$schema')!r}")
@@ -451,6 +489,12 @@ def validate_boot_attestation_json_schema_stage_artifacts(repo_root: Path) -> No
 
     if isinstance(defs, dict):
         _check_bjs_closed_objects_and_forbidden_claims(defs, "$defs", errors)
+        guarded_patterns = _check_bjs_pattern_newline_guards(defs, "$defs", errors)
+        if guarded_patterns != 32:
+            errors.append(
+                f"esperados exatamente 32 campos com pattern protegidos contra [\\r\\n], "
+                f"encontrados {guarded_patterns}"
+            )
 
     contract = schema.get("x-arkhe-contract", {})
     prohibitions = contract.get("prohibitions", {})
@@ -582,8 +626,8 @@ def validate_boot_attestation_json_schema_audit_v0_1(repo_root: Path) -> None:
         )
 
     report = report_path.read_text(encoding="utf-8")
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    schema = loads_strict_json_f01(schema_path.read_text(encoding="utf-8"))
+    fixtures = loads_strict_json_f01(fixtures_path.read_text(encoding="utf-8"))
 
     for token in (
         *AUDIT_REQUIRED_REPORT_TOKENS,
@@ -684,6 +728,7 @@ def validate_boot_attestation_json_schema_audit_v0_1(repo_root: Path) -> None:
             "REG-ORACLE-SYNTAX-001",
             "REG-ORACLE-SEMANTIC-001",
             "REG-ORACLE-CRYPTO-001",
+            "REG-NEWLINE-001",
         ):
             if required_reg not in reg_ids:
                 errors.append(f"fixture de regressão obrigatória ausente: {required_reg}")
@@ -709,9 +754,9 @@ def validate_boot_attestation_json_schema_audit_v0_1(repo_root: Path) -> None:
         for fx in reg_fixtures:
             if fx.get("audit_oracle_class") == "NEGATIVE_SYNTAX":
                 try:
-                    json.loads(fx["raw_json"])
+                    loads_strict_json_f01(fx["raw_json"])
                     errors.append(f"{fx['fixture_id']}: raw_json deveria falhar no parser JSON")
-                except json.JSONDecodeError:
+                except StrictJsonF01Error:
                     pass
                 continue
             errs = list(validator.iter_errors(fx["payload"]))
@@ -790,7 +835,7 @@ def test_boot_attestation_json_schema_audit_semver_regression_fail_closed(
 ) -> None:
     """Enfraquecer policy_version.pattern (aceitando 01.0.0) deve falhar fechado imediatamente."""
     _, schema_copy, _ = _clone_audit_bundle_to_tmp(tmp_path)
-    schema = json.loads(schema_copy.read_text(encoding="utf-8"))
+    schema = loads_strict_json_f01(schema_copy.read_text(encoding="utf-8"))
     schema["$defs"]["AttestationPolicyReference"]["properties"]["policy_version"]["pattern"] = (
         r"^[A-Za-z0-9._-]+$"
     )
@@ -798,6 +843,144 @@ def test_boot_attestation_json_schema_audit_semver_regression_fail_closed(
 
     with pytest.raises(ValueError, match="aceitou versão inválida: 01.0.0"):
         validate_boot_attestation_json_schema_audit_v0_1(tmp_path)
+
+
+BJS_POS_PATTERN_FIELD_PATHS: tuple[tuple[str, tuple[str | int, ...]], ...] = (
+    ("POS-001", ("attestation_id",)),
+    ("POS-001", ("boot_session_id",)),
+    ("POS-001", ("evidence_profile_ref",)),
+    ("POS-001", ("opaque_payload_blob",)),
+    ("POS-001", ("opaque_signature_blob",)),
+    ("POS-002", ("measurement_id",)),
+    ("POS-002", ("boot_session_id",)),
+    ("POS-002", ("slot_reference_label",)),
+    ("POS-002", ("digest_algorithm_ref",)),
+    ("POS-002", ("digest_hex_placeholder",)),
+    ("POS-003", ("quote_id",)),
+    ("POS-003", ("boot_session_id",)),
+    ("POS-003", ("quote_format_ref",)),
+    ("POS-003", ("nonce_binding_ref",)),
+    ("POS-003", ("opaque_quote_bytes_b64",)),
+    ("POS-003", ("opaque_signature_bytes_b64",)),
+    ("POS-004", ("chain_id",)),
+    ("POS-004", ("boot_session_id",)),
+    ("POS-004", ("entries", 0, "measurement_id")),
+    ("POS-004", ("entries", 1, "previous_entry_ref")),
+    ("POS-004", ("entries", 0, "stage_label")),
+    ("POS-005", ("policy_ref_id",)),
+    ("POS-005", ("policy_version",)),
+    ("POS-006", ("request_id",)),
+    ("POS-006", ("boot_session_id",)),
+    ("POS-006", ("envelope_ref",)),
+    ("POS-006", ("policy_ref",)),
+    ("POS-006", ("nonce_ref",)),
+    ("POS-007", ("decision_id",)),
+    ("POS-007", ("request_id",)),
+    ("POS-007", ("boot_session_id",)),
+    ("POS-007", ("reason_codes", 0)),
+)
+
+
+def _append_suffix_at_path(
+    payload: dict[str, Any],
+    field_path: tuple[str | int, ...],
+    suffix: str,
+) -> None:
+    """Anexa sufixo ao campo string indicado por field_path dentro de payload."""
+    cursor: Any = payload
+    for key in field_path[:-1]:
+        cursor = cursor[key]
+    leaf = field_path[-1]
+    current_value = cursor[leaf]
+    if not isinstance(current_value, str):
+        raise AssertionError(f"esperada string em {field_path!r}, obtido {type(current_value)!r}")
+    cursor[leaf] = f"{current_value}{suffix}"
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\r\n"])
+@pytest.mark.parametrize(("fixture_id", "field_path"), BJS_POS_PATTERN_FIELD_PATHS)
+def test_bjs_draft202012_rejects_newline_bypass_across_all_pos_pattern_fields(
+    fixture_id: str,
+    field_path: tuple[str | int, ...],
+    suffix: str,
+) -> None:
+    """Draft202012Validator deve rejeitar \\n/\\r/\\r\\n nos 32 campos com pattern de POS-001..POS-007."""
+    from jsonschema import Draft202012Validator, FormatChecker
+
+    schema = loads_strict_json_f01((REPO_ROOT / BJS_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    fixtures = loads_strict_json_f01(
+        (REPO_ROOT / BJS_FIXTURES_REL_PATH).read_text(encoding="utf-8")
+    )
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+
+    pos_by_id = {fx["fixture_id"]: fx["payload"] for fx in fixtures["positive_fixtures"]}
+    if fixture_id not in pos_by_id:
+        raise AssertionError(f"fixture positiva ausente: {fixture_id}")
+
+    mutated = copy.deepcopy(pos_by_id[fixture_id])
+    _append_suffix_at_path(mutated, field_path, suffix)
+    errors = list(validator.iter_errors(mutated))
+    if not errors:
+        raise AssertionError(
+            f"Draft202012Validator aceitou bypass {suffix!r} em {fixture_id}.{field_path!r}"
+        )
+
+
+def test_bjs_schema_stage_validator_rejects_missing_newline_guard(tmp_path: Path) -> None:
+    """Remover a guarda not.pattern=[\\r\\n] de qualquer pattern deve falhar fechado imediatamente."""
+    _, schema_copy, _ = _clone_audit_bundle_to_tmp(tmp_path)
+    schema = loads_strict_json_f01(schema_copy.read_text(encoding="utf-8"))
+    schema["$defs"]["BootAttestationEnvelope"]["properties"]["attestation_id"].pop("not")
+    schema_copy.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="sem guarda obrigatória not\\.pattern"):
+        validate_boot_attestation_json_schema_stage_artifacts(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("case_id", "raw_payload", "expected_code"),
+    [
+        ("duplicate_key", '{"record_type": "A", "record_type": "B"}', CODE_JSON_DUPLICATE_KEY),
+        ("nfc_key_collision", '{"caf\\u00e9": 1, "cafe\\u0301": 2}', CODE_JSON_NFC_KEY_COLLISION),
+        ("ieee754_overflow_pos", '{"created_at_monotonic_ms": 1e309}', CODE_JSON_NON_FINITE),
+        ("ieee754_overflow_neg", '{"created_at_monotonic_ms": -1e309}', CODE_JSON_NON_FINITE),
+        ("non_finite_nan", '{"created_at_monotonic_ms": NaN}', CODE_JSON_NON_FINITE),
+        ("utf8_surrogate", '{"attestation_id": "\\ud800"}', CODE_JSON_UTF8_SURROGATE),
+    ],
+)
+def test_bjs_strict_json_f01_rejects_poisoned_payloads_under_dash_o(
+    tmp_path: Path,
+    case_id: str,
+    raw_payload: str,
+    expected_code: str,
+) -> None:
+    """Decodificação AACA/F0.1 rejeita chave duplicada, colisão NFC, 1e309 e \\ud800 sob python3 -O."""
+    with pytest.raises(StrictJsonF01Error) as direct_exc:
+        loads_strict_json_f01(raw_payload)
+    if direct_exc.value.code != expected_code:
+        raise AssertionError(
+            f"{case_id}: esperado {expected_code!r}, obtido {direct_exc.value.code!r}"
+        )
+
+    _, schema_copy, fixtures_copy = _clone_audit_bundle_to_tmp(tmp_path)
+    schema_copy.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(StrictJsonF01Error) as stage_exc:
+        validate_boot_attestation_json_schema_stage_artifacts(tmp_path)
+    if stage_exc.value.code != expected_code:
+        raise AssertionError(
+            f"{case_id} (stage): esperado {expected_code!r}, obtido {stage_exc.value.code!r}"
+        )
+
+    schema_copy.write_text(
+        (REPO_ROOT / BJS_SCHEMA_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    fixtures_copy.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(StrictJsonF01Error) as audit_exc:
+        validate_boot_attestation_json_schema_audit_v0_1(tmp_path)
+    if audit_exc.value.code != expected_code:
+        raise AssertionError(
+            f"{case_id} (audit): esperado {expected_code!r}, obtido {audit_exc.value.code!r}"
+        )
 
 
 KDOC06_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md")

@@ -2094,6 +2094,18 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
 
         _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
 
+    def inject_non_finite_nan_json(root: Path) -> None:
+        (root / CANONICALIZATION_PROFILE_REL).write_text(
+            '{"_f01_nan_probe": NaN}\n',
+            encoding="utf-8",
+        )
+
+    def inject_nfc_key_collision_json(root: Path) -> None:
+        (root / CANONICALIZATION_PROFILE_REL).write_text(
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}' + "\n",
+            encoding="utf-8",
+        )
+
     return [
         ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
         (
@@ -2177,6 +2189,16 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             "literature_ref_agora_2026_factual_drift",
             VIOLATION_LITERATURE_FACTUAL_DRIFT,
             drift_agora_2026_reference,
+        ),
+        (
+            "strict_json_f01_non_finite_nan",
+            "INVALID_JSON_DOCUMENT",
+            inject_non_finite_nan_json,
+        ),
+        (
+            "strict_json_f01_nfc_key_collision",
+            "INVALID_JSON_DOCUMENT",
+            inject_nfc_key_collision_json,
         ),
     ]
 

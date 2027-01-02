@@ -67,9 +67,6 @@ PQC_POLICY_SCHEMA_ID = (
 _UNSET: Any = object()
 
 PQC_POLICY_CROSS_REF_KEY = "pqc_transition_policy"
-PQC_POLICY_SCHEMA_ID = (
-    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
-)
 ASI_READONLY_REFS_KEY = "read_only_contract_references"
 ASI_PQC_SSOT_KEY = "aos_pqc_transition_policy_v0_1"
 ASI_FORBIDDEN_DUPLICATE_PQC_KEYS: tuple[str, ...] = (
@@ -341,15 +338,6 @@ def _is_valid_iso_date(value: Any) -> bool:
 def _is_single_line_non_empty_str(value: Any) -> bool:
     return (
         isinstance(value, str) and bool(value.strip()) and "\n" not in value and "\r" not in value
-    )
-
-
-def _is_valid_sha256_prefixed(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and "\n" not in value
-        and "\r" not in value
-        and bool(SHA256_PREFIXED_RE.fullmatch(value))
     )
 
 

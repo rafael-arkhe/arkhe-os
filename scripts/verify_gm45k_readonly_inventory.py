@@ -262,10 +262,19 @@ def _contains_line_break(value: Any) -> bool:
     return isinstance(value, str) and ("\n" in value or "\r" in value)
 
 
+def _contains_c0_control_char(value: Any) -> bool:
+    return isinstance(value, str) and any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
 def _validate_single_line_str(value: Any, *, field_path: str, errors: list[str]) -> None:
     if _contains_line_break(value):
         errors.append(
             f"FAIL_CLOSED: {field_path} não pode conter quebras de linha (\\n ou \\r): {value!r}"
+        )
+    elif _contains_c0_control_char(value):
+        errors.append(
+            f"FAIL_CLOSED: {field_path} não pode conter caracteres de controle C0 "
+            f"(0x00..0x1f ou 0x7f): {value!r}"
         )
     elif not _is_non_empty_str(value):
         errors.append(f"FAIL_CLOSED: {field_path} deve ser string não vazia")
@@ -766,6 +775,11 @@ def validate_gm45k_readonly_inventory_bundle(
                         f"FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled não pode conter "
                         f"quebras de linha (\\n ou \\r): {rec_val!r}"
                     )
+                elif _contains_c0_control_char(rec_val):
+                    errors.append(
+                        f"FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled não pode conter "
+                        f"caracteres de controle C0 (0x00..0x1f ou 0x7f): {rec_val!r}"
+                    )
                 elif not _is_non_empty_str(rec_val):
                     errors.append(
                         "FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled deve ser string não vazia ou null"
@@ -828,6 +842,11 @@ def validate_gm45k_readonly_inventory_bundle(
                     errors.append(
                         f"FAIL_CLOSED: regulatory_evidence.anatel_certificate_id não pode conter "
                         f"quebras de linha (\\n ou \\r): {cert_id!r}"
+                    )
+                elif _contains_c0_control_char(cert_id):
+                    errors.append(
+                        f"FAIL_CLOSED: regulatory_evidence.anatel_certificate_id não pode conter "
+                        f"caracteres de controle C0 (0x00..0x1f ou 0x7f): {cert_id!r}"
                     )
                 elif not _is_non_empty_str(cert_id):
                     errors.append(
@@ -1335,6 +1354,54 @@ def run_gm45k_self_test(
         )
         errors.append(
             f"FAIL_CLOSED: self-test[reject_trailing_newline_in_device_and_kernel_fields]: {detail}"
+        )
+
+    # 9. Rejeição fail-closed de caracteres de controle C0 (\x00 / \x1b) nos 8 campos físicos
+    c0_failed_fields: list[str] = []
+    for section_name, field_name in physical_newline_targets:
+        for suffix in ("\x00", "\x1b"):
+            c0_bundle = copy.deepcopy(base_bundle)
+            c0_bundle[section_name][field_name] = f"{c0_bundle[section_name][field_name]}{suffix}"
+            c0_report = validate_gm45k_readonly_inventory_bundle(
+                c0_bundle,
+                schema_path=effective_schema_path,
+                repo_root=effective_repo_root,
+            )
+            if not (
+                not c0_report.valid
+                and _all_gm_close_blocked(c0_report)
+                and any(
+                    f"{section_name}.{field_name}" in err and "controle C0" in err
+                    for err in c0_report.errors
+                )
+            ):
+                c0_failed_fields.append(f"{section_name}.{field_name}+{suffix!r}")
+
+    if not c0_failed_fields:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_c0_control_chars_in_device_and_kernel_fields",
+                passed=True,
+                details=(
+                    "caracteres de controle C0 (\\x00/\\x1b) nos 8 campos escalares de "
+                    "device_identity e kernel_evidence rejeitados em modo fail-closed"
+                ),
+            )
+        )
+    else:
+        detail = (
+            "campos escalares com caractere de controle C0 aceitos indevidamente: "
+            + ", ".join(c0_failed_fields)
+        )
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_c0_control_chars_in_device_and_kernel_fields",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_c0_control_chars_in_device_and_kernel_fields]: {detail}"
         )
 
     passed = bool(checks) and all(item.passed for item in checks) and not errors

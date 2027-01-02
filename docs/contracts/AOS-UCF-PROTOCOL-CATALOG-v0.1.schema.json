@@ -52,6 +52,7 @@
     "protocols",
     "taxonomic_corrections",
     "iot_telemetry_cases",
+    "external_integration_cases",
     "homologation_model",
     "universal_adapter_requirements"
   ],
@@ -126,7 +127,7 @@
       "items": {
         "$ref": "#/$defs/ExternalIntegrationCase"
       },
-      "description": "Os 3 casos normativos opcionais de integração externa (EXT-INT-001..003) sob as travas de AOS-INTENT-001 (K_idem, Transactional Outbox, generation fencing e proibição de retry cego)."
+      "description": "Os 3 casos normativos de integração externa sob AOS-INTENT-001 (gateways de pagamento, provedores fiscais SEFAZ/prefeituras e APIs de postagem em redes sociais) com K_idem, Transactional Outbox, NO_BLIND_RETRY, limites de taxa e sem colapso de identidade, causalidade ou autoridade."
     },
     "homologation_model": {
       "$ref": "#/$defs/HomologationModel",
@@ -1315,23 +1316,23 @@
     "ExternalIntegrationCase": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Caso normativo de integração externa sujeito às travas de intenção durável, idempotência K_idem, Transactional Outbox, generation fencing e não-colapso de autoridade/finalidade de AOS-INTENT-001.",
       "required": [
         "case_id",
         "title",
+        "domain",
         "protocol_ids",
         "operation_classes",
         "intent_contract",
-        "intent_schema_ref",
-        "k_idem_domain_separator",
-        "requires_transactional_outbox",
-        "requires_generation_fencing",
-        "fencing_is_rollback",
-        "allows_blind_retry",
-        "redefines_effect_states",
-        "ack_implies_verified",
+        "requires_k_idem_and_outbox",
+        "ack_implies_finalized_or_published",
+        "retry_policy",
+        "enforces_rate_limits",
+        "identity_binding_contract",
+        "identity_binding_record_type",
+        "collapses_identity_binding",
+        "causality_contract",
+        "collapses_causality",
         "grants_arkhe_authority",
-        "on_unknown_outcome",
         "fail_closed_rule"
       ],
       "properties": {
@@ -1341,6 +1342,14 @@
         },
         "title": {
           "$ref": "#/$defs/NonEmptyString"
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "PAYMENT_GATEWAY",
+            "FISCAL_PROVIDER_BR",
+            "SOCIAL_POSTING_API"
+          ]
         },
         "protocol_ids": {
           "type": "array",
@@ -1364,45 +1373,45 @@
           "type": "string",
           "const": "AOS-INTENT-001"
         },
-        "intent_schema_ref": {
-          "type": "string",
-          "const": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json"
-        },
-        "k_idem_domain_separator": {
-          "type": "string",
-          "const": "ARKHE/AOS-INTENT/K_IDEM/v1"
-        },
-        "requires_transactional_outbox": {
+        "requires_k_idem_and_outbox": {
           "type": "boolean",
           "const": true
         },
-        "requires_generation_fencing": {
+        "ack_implies_finalized_or_published": {
+          "type": "boolean",
+          "const": false
+        },
+        "retry_policy": {
+          "type": "string",
+          "const": "NO_BLIND_RETRY"
+        },
+        "enforces_rate_limits": {
           "type": "boolean",
           "const": true
         },
-        "fencing_is_rollback": {
+        "identity_binding_contract": {
+          "type": "string",
+          "const": "AOS-IDENTITY-BINDING-001"
+        },
+        "identity_binding_record_type": {
+          "type": "string",
+          "const": "IDENTITY_BINDING_RECORD"
+        },
+        "collapses_identity_binding": {
           "type": "boolean",
           "const": false
         },
-        "allows_blind_retry": {
-          "type": "boolean",
-          "const": false
+        "causality_contract": {
+          "type": "string",
+          "const": "AOS-CAUSALITY-001"
         },
-        "redefines_effect_states": {
-          "type": "boolean",
-          "const": false
-        },
-        "ack_implies_verified": {
+        "collapses_causality": {
           "type": "boolean",
           "const": false
         },
         "grants_arkhe_authority": {
           "type": "boolean",
           "const": false
-        },
-        "on_unknown_outcome": {
-          "type": "string",
-          "const": "UNCONFIRMED"
         },
         "fail_closed_rule": {
           "$ref": "#/$defs/NonEmptyString"

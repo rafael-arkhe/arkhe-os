@@ -1280,3 +1280,81 @@ def test_asfc_verifier_rejects_snapshot_only_and_stale_generation_fail_closed(
             "STALE_GENERATION_FORBIDDEN" in stale_codes,
             f"código STALE_GENERATION_FORBIDDEN ausente para gen={bad_gen}: {stale_codes!r}",
         )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_homologation_verifier_rejects_trailing_newline_and_control_chars_fail_closed(
+    tmp_path: Path,
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em report_digest, identidades e evidências."""
+    mutations: tuple[tuple[str, Any, str], ...] = (
+        (
+            "report_digest",
+            lambda d: d.__setitem__("report_digest", f"{d['report_digest']}{suffix}"),
+            "MISSING_EVIDENCE_SHA256",
+        ),
+        (
+            "report_id",
+            lambda d: d.__setitem__("report_id", f"{d['report_id']}{suffix}"),
+            "SCHEMA_VALIDATION_FAILED",
+        ),
+        (
+            "executor_identity",
+            lambda d: d["independent_verification"].__setitem__(
+                "executor_identity",
+                f"{d['independent_verification']['executor_identity']}{suffix}",
+            ),
+            "SCHEMA_VALIDATION_FAILED",
+        ),
+        (
+            "verifier_identity",
+            lambda d: d["independent_verification"].__setitem__(
+                "verifier_identity",
+                f"{d['independent_verification']['verifier_identity']}{suffix}",
+            ),
+            "SCHEMA_VALIDATION_FAILED",
+        ),
+        (
+            "evidence_bundle_sha256",
+            lambda d: d["independent_verification"].__setitem__(
+                "evidence_bundle_sha256",
+                f"{d['independent_verification']['evidence_bundle_sha256']}{suffix}",
+            ),
+            "MISSING_EVIDENCE_SHA256",
+        ),
+        (
+            "gate_evidence_sha256",
+            lambda d: d["gate_evaluations"][0].__setitem__(
+                "evidence_sha256",
+                f"{d['gate_evaluations'][0]['evidence_sha256']}{suffix}",
+            ),
+            "MISSING_EVIDENCE_SHA256",
+        ),
+        (
+            "ac_evidence_sha256",
+            lambda d: d["acceptance_criteria_results"][0].__setitem__(
+                "evidence_sha256",
+                f"{d['acceptance_criteria_results'][0]['evidence_sha256']}{suffix}",
+            ),
+            "MISSING_EVIDENCE_SHA256",
+        ),
+    )
+
+    for label, mutator, expected_code in mutations:
+        candidate = verifier.build_self_test_report_fixture(verified=True)
+        mutator(candidate)
+        report_path = tmp_path / f"hom_bad_{label}_{ord(suffix)}.json"
+        report_path.write_text(json.dumps(candidate, indent=2), encoding="utf-8")
+        proc = _run_cli_optimized("--report", str(report_path), "--json")
+        _require(
+            proc.returncode == 1,
+            f"{label} com {suffix!r} deve falhar fechado (rc={proc.returncode})",
+        )
+        payload = json.loads(proc.stdout)
+        _require(payload["passed"] is False, f"{label} com {suffix!r} deve retornar passed=False")
+        codes = {item["code"] for item in payload["violations"]}
+        _require(
+            expected_code in codes,
+            f"{label} com {suffix!r}: esperado {expected_code!r}, obtido {codes!r}",
+        )

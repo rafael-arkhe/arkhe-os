@@ -146,7 +146,7 @@ ASFC_MODULE_REQUIRED_CONSTRUCTS: dict[str, tuple[str, ...]] = {
         "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
     ),
 }
-ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ISO_DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
 
 VERIFIER_PLANE = "P9"
 GOVERNANCE_LOOP_REF = "NvFGKO7LV4A"
@@ -172,7 +172,7 @@ EXPECTED_PACKAGE_STATUS: dict[str, str] = {
     "freeze": "NOT_AUTHORIZED",
 }
 
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 
 
 class AsiConformanceError(ValueError):
@@ -230,6 +230,18 @@ class VerificationReport:
 
 def _is_strict_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _is_valid_sha256_prefixed(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and not _contains_control_chars(value)
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    )
 
 
 def _reject_non_finite_constant(token: str) -> Any:
@@ -1484,12 +1496,16 @@ def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation
 
         signed_date_raw = sig.get("signed_date")
         parsed_signed_date: date | None = None
-        if not isinstance(signed_date_raw, str) or not ISO_DATE_RE.fullmatch(signed_date_raw):
+        if (
+            not isinstance(signed_date_raw, str)
+            or _contains_control_chars(signed_date_raw)
+            or not ISO_DATE_RE.fullmatch(signed_date_raw)
+        ):
             violations.append(
                 Violation(
                     "B-ASI-02",
-                    f"signature_envelope.signed_date deve seguir YYYY-MM-DD, "
-                    f"obtido {signed_date_raw!r}",
+                    f"signature_envelope.signed_date deve seguir YYYY-MM-DD sem caracteres de "
+                    f"controle, obtido {signed_date_raw!r}",
                 )
             )
         else:
@@ -1526,11 +1542,38 @@ def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation
             )
         for digest_field in ("payload_digest", "signature_digest"):
             dval = sig.get(digest_field)
-            if not isinstance(dval, str) or not SHA256_PREFIXED_RE.fullmatch(dval):
+            if not _is_valid_sha256_prefixed(dval):
                 violations.append(
                     Violation(
                         "B-ASI-02",
-                        f"signature_envelope.{digest_field} deve seguir sha256:<64-hex>",
+                        f"signature_envelope.{digest_field} deve seguir sha256:<64-hex> "
+                        "sem caracteres de controle",
+                    )
+                )
+        for top_digest_field in ("workload_digest", "evaluator_digest", "evidence_bundle_digest"):
+            if top_digest_field in payload and not _is_valid_sha256_prefixed(
+                payload.get(top_digest_field)
+            ):
+                violations.append(
+                    Violation(
+                        "B-ASI-11",
+                        f"{top_digest_field} deve seguir sha256:<64-hex> sem caracteres de "
+                        "controle",
+                    )
+                )
+        for id_label, id_val in (
+            ("evaluation_run_id", payload.get("evaluation_run_id")),
+            ("executor_identity.principal_id", exec_principal),
+            ("executor_identity.key_id", exec_kid),
+            ("verifier_identity.principal_id", verif_principal),
+            ("verifier_identity.key_id", verif_kid),
+            ("signature_envelope.signer_key_id", signer_kid),
+        ):
+            if isinstance(id_val, str) and _contains_control_chars(id_val):
+                violations.append(
+                    Violation(
+                        "B-ASI-11",
+                        f"{id_label} não pode conter caracteres de controle",
                     )
                 )
     else:
@@ -1552,6 +1595,16 @@ def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation
             tid = item.get("test_id")
             if isinstance(tid, str):
                 suite_ids.append(tid)
+            if "evidence_digest" in item and not _is_valid_sha256_prefixed(
+                item.get("evidence_digest")
+            ):
+                violations.append(
+                    Violation(
+                        "B-ASI-11",
+                        f"suíte {tid or f'[{idx}]'} com evidence_digest inválido ou com caractere "
+                        "de controle",
+                    )
+                )
             outcome = item.get("binary_outcome")
             if outcome == "PASS":
                 suites_passed += 1
@@ -1951,6 +2004,21 @@ def _make_self_test_cases() -> tuple[
         payload["signature_envelope"]["cose_alg_id"] = CANONICAL_COSE_ALG_ID
         payload["signature_envelope"]["signed_date"] = PQC_CUTOFF_DATE_STR
 
+    def _trailing_nl_signed_date(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["signed_date"] = (
+            f"{payload['signature_envelope']['signed_date']}\n"
+        )
+
+    def _trailing_nl_payload_digest(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["payload_digest"] = (
+            f"{payload['signature_envelope']['payload_digest']}\n"
+        )
+
+    def _trailing_nl_suite_evidence_digest(payload: dict[str, Any]) -> None:
+        payload["suite_results"][0]["evidence_digest"] = (
+            f"{payload['suite_results'][0]['evidence_digest']}\n"
+        )
+
     return (
         ("positive_within_epistemic_ceiling", True, None, _noop),
         ("positive_non_positive_failed_verdict", True, None, _non_positive_failed),
@@ -2001,6 +2069,24 @@ def _make_self_test_cases() -> tuple[
             False,
             "B-ASI-02",
             _pqc_profile_algorithm_mismatch,
+        ),
+        (
+            "negative_trailing_newline_signed_date",
+            False,
+            "B-ASI-02",
+            _trailing_nl_signed_date,
+        ),
+        (
+            "negative_trailing_newline_payload_digest",
+            False,
+            "B-ASI-02",
+            _trailing_nl_payload_digest,
+        ),
+        (
+            "negative_trailing_newline_suite_evidence_digest",
+            False,
+            "B-ASI-11",
+            _trailing_nl_suite_evidence_digest,
         ),
     )
 

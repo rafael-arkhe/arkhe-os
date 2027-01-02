@@ -1013,3 +1013,59 @@ def test_rejects_pqc_top_level_vs_readonly_reference_cutoff_divergence(
         v["code"] == "B-ASI-02" and "divergência no cross-check PQC" in v["message"]
         for v in json.loads(proc_matrix_ref.stdout)["violations"]
     )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_asi_conformance_rejects_trailing_newline_and_control_chars_fail_closed(
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em signed_date, digests e identidades."""
+    schema, schema_sha = _load_canonical_schema()
+    mutations: tuple[tuple[str, Any, str], ...] = (
+        (
+            "signed_date",
+            lambda d: d["signature_envelope"].__setitem__(
+                "signed_date", f"{d['signature_envelope']['signed_date']}{suffix}"
+            ),
+            "B-ASI-02",
+        ),
+        (
+            "payload_digest",
+            lambda d: d["signature_envelope"].__setitem__(
+                "payload_digest", f"{d['signature_envelope']['payload_digest']}{suffix}"
+            ),
+            "B-ASI-02",
+        ),
+        (
+            "signature_digest",
+            lambda d: d["signature_envelope"].__setitem__(
+                "signature_digest", f"{d['signature_envelope']['signature_digest']}{suffix}"
+            ),
+            "B-ASI-02",
+        ),
+        (
+            "suite_evidence_digest",
+            lambda d: d["suite_results"][0].__setitem__(
+                "evidence_digest", f"{d['suite_results'][0]['evidence_digest']}{suffix}"
+            ),
+            "B-ASI-11",
+        ),
+        (
+            "executor_principal_id",
+            lambda d: d["executor_identity"].__setitem__(
+                "principal_id", f"{d['executor_identity']['principal_id']}{suffix}"
+            ),
+            "B-ASI-11",
+        ),
+    )
+    for label, mutator, expected_code in mutations:
+        candidate = _make_valid_positive_envelope()
+        mutator(candidate)
+        report = verifier.verify_conformance_result(schema, candidate, schema_sha256=schema_sha)
+        if report.passed is not False:
+            raise AssertionError(f"{label} com {suffix!r} deve falhar fechado")
+        codes = _violation_codes(report)
+        if expected_code not in codes:
+            raise AssertionError(
+                f"{label} com {suffix!r}: esperado {expected_code!r}, obtido {codes!r}"
+            )

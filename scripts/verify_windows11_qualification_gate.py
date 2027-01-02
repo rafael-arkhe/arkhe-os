@@ -123,7 +123,7 @@ EXPECTED_ORACLE_16_FIELDS: tuple[str, ...] = (
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 DEGENERATE_SHA256_VALUES: frozenset[str] = frozenset({"0" * 64, "f" * 64, "F" * 64})
 UTC_ISO_RE = re.compile(
-    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z"
 )
 
 VM_QUALIFICATION_SCHEMA_REL_PATH = Path(
@@ -542,6 +542,13 @@ def validate_oracle_fixtures_against_schema(
         if not isinstance(payload, Mapping):
             errors.append(f"FAIL_CLOSED: fixture positiva {fid} sem objeto `payload`")
             continue
+        line_break_paths = _find_disallowed_line_break_paths(payload)
+        if line_break_paths:
+            errors.append(
+                f"FAIL_CLOSED: fixture positiva {fid} contém quebra de linha (\\n/\\r) "
+                f"proibida em: {line_break_paths[:5]}"
+            )
+            continue
         schema_errs = sorted(validator.iter_errors(payload), key=lambda e: list(e.absolute_path))
         if schema_errs:
             first = schema_errs[0]
@@ -911,17 +918,36 @@ def _select_schema_for_bundle_artifact(
     return None
 
 
+def _find_disallowed_line_break_paths(obj: Any, path: str = "<root>") -> list[str]:
+    """Localiza recursivamente chaves de objeto ou valores string contendo `\\n` ou `\\r`."""
+    violations: list[str] = []
+    if isinstance(obj, Mapping):
+        for key, value in obj.items():
+            if isinstance(key, str) and ("\n" in key or "\r" in key):
+                violations.append(f"{path}.key[{key!r}]")
+            child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
+            violations.extend(_find_disallowed_line_break_paths(value, child_path))
+    elif isinstance(obj, (list, tuple)):
+        for idx, item in enumerate(obj):
+            violations.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
+    elif isinstance(obj, str) and ("\n" in obj or "\r" in obj):
+        violations.append(path)
+    return violations
+
+
 def _find_degenerate_sha256(obj: Any, path: str = "<root>") -> list[str]:
     """Detecta digests SHA-256 degenerados (`0*64` ou `f*64`) em pacotes reais de VM."""
     hits: list[str] = []
     if isinstance(obj, Mapping):
         for key, value in obj.items():
             hits.extend(_find_degenerate_sha256(value, f"{path}.{key}"))
-    elif isinstance(obj, list):
+    elif isinstance(obj, (list, tuple)):
         for idx, item in enumerate(obj):
             hits.extend(_find_degenerate_sha256(item, f"{path}[{idx}]"))
-    elif isinstance(obj, str) and obj in DEGENERATE_SHA256_VALUES:
-        hits.append(f"{path}={obj[:12]}...")
+    elif isinstance(obj, str):
+        normalized = obj.strip()
+        if normalized in DEGENERATE_SHA256_VALUES:
+            hits.append(f"{path}={normalized[:12]}...")
     return hits
 
 
@@ -991,10 +1017,18 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
             )
 
         env_id = payload.get("environment_id")
-        if env_id is not None and env_id != EXPECTED_ENVIRONMENT_ID:
+        env_id_invalid = env_id is not None and env_id != EXPECTED_ENVIRONMENT_ID
+        if env_id_invalid:
             errors.append(
                 f"FAIL_CLOSED: {rel_artifact}: environment_id esperado "
                 f"{EXPECTED_ENVIRONMENT_ID!r}, encontrado {env_id!r}"
+            )
+
+        line_break_paths = _find_disallowed_line_break_paths(payload)
+        if line_break_paths:
+            errors.append(
+                f"FAIL_CLOSED: {rel_artifact}: quebra de linha (\\n/\\r) proibida em: "
+                f"{line_break_paths[:5]}"
             )
 
         degenerate_hits = _find_degenerate_sha256(payload)
@@ -1014,7 +1048,7 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
                 errors.append(
                     f"FAIL_CLOSED: {rel_artifact} ({target_schema_rel}) em {loc}: {err.message}"
                 )
-        else:
+        elif not env_id_invalid and not line_break_paths and not degenerate_hits:
             validated_files.append({"artifact": rel_artifact, "schema": target_schema_rel})
 
     passed = not errors
@@ -1200,6 +1234,35 @@ def run_negative_self_test_vectors(repo_root: Path) -> GateCheckResult:
         "colisão de record_type.const entre dois schemas rejeitada em modo fail-closed"
         if dup_const_errs
         else "colisão de record_type.const entre dois schemas não foi rejeitada",
+    )
+
+    # 8. Payload de bundle com quebra de linha (`\n`/`\r`) em valor/chave ou timestamp ISO-8601
+    newline_payload = {
+        "host": {"build_version": "26300.10253\n"},
+        "bad\rkey": "value",
+    }
+    newline_hits = _find_disallowed_line_break_paths(newline_payload)
+    utc_newline_rejected = UTC_ISO_RE.fullmatch("2026-12-30T10:00:00Z\n") is None
+    _record(
+        "reject_trailing_newline_in_bundle_payload",
+        len(newline_hits) >= 2 and utc_newline_rejected,
+        "quebra de linha (\\n/\\r) em payload de bundle e timestamp UTC rejeitada em modo fail-closed"
+        if len(newline_hits) >= 2 and utc_newline_rejected
+        else f"falha ao rejeitar quebra de linha (hits={newline_hits}, utc_rejected={utc_newline_rejected})",
+    )
+
+    # 9. Digest SHA-256 degenerado com quebra de linha/whitespace final deve falhar fechado
+    degenerate_newline_payload = {
+        "ubuntu_image": {"sha256": ("0" * 64) + "\n"},
+        "dpkg_query_dump": {"dump_sha256": ("f" * 64) + "\r\n"},
+    }
+    degenerate_nl_hits = _find_degenerate_sha256(degenerate_newline_payload)
+    _record(
+        "reject_degenerate_sha256_with_trailing_newline",
+        len(degenerate_nl_hits) == 2,
+        "digest SHA-256 degenerado (0*64 / f*64) com quebra de linha rejeitado em modo fail-closed"
+        if len(degenerate_nl_hits) == 2
+        else f"digest SHA-256 degenerado com quebra de linha não foi rejeitado: {degenerate_nl_hits}",
     )
 
     passed = bool(vectors) and all(v["passed"] for v in vectors) and not errors

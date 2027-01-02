@@ -999,4 +999,3 @@ def test_sectoral_h4_gates_require_physical_qualification() -> None:
             bool(validate_record(schema, mismatched_risk)),
             f"FAIL_CLOSED: {gate_id} com classe de risco divergente {other_risk} deve falhar",
         )
-

@@ -178,6 +178,12 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             "python3 -O scripts/verify_arkhe_hardware_contracts.py --check-locks --self-test --json",
             active_workflow_text,
         )
+        self.assertGreaterEqual(
+            workflow_text.count("'tests/test_verify_arkhe_hardware_contracts.py'"),
+            2,
+            "contracts-guard.yml deve incluir tests/test_verify_arkhe_hardware_contracts.py "
+            "nos filtros paths de push e pull_request.",
+        )
         self.assertIn(
             "python3 -O -m unittest tests/test_verify_arkhe_hardware_contracts.py",
             active_workflow_text,
@@ -185,6 +191,41 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertIn("cargo test --locked -p arkhe-usf", active_workflow_text)
         self.assertIn("--test hardware_promotion_gate_fc10_test", active_workflow_text)
         self.assertIn("--test actuator_hil_fail_closed_p4_r1_test", active_workflow_text)
+
+    def test_pqc_cutoff_2028_policy_evaluator_and_binding(self) -> None:
+        rejected = verifier.evaluate_hardware_signature_pqc_policy(
+            "COSE_SIGN1_ED25519_PURE",
+            "2028-01-01T00:00:00.000000000Z",
+            operation="sign",
+            usage_mode="standard",
+        )
+        self.assertFalse(rejected.allowed)
+        self.assertEqual(rejected.verdict, "REJECT_FAIL_CLOSED")
+        self.assertEqual(
+            rejected.rejection_code,
+            verifier.VIOLATION_PQC_ED25519_POST_2028_DISALLOWED,
+        )
+
+        for profile in ("HYBRID_ED25519_ML_DSA_65", "ML_DSA_65_FIPS_204"):
+            accepted = verifier.evaluate_hardware_signature_pqc_policy(
+                profile,
+                "2028-01-01T00:00:00.000000000Z",
+                operation="sign",
+                usage_mode="standard",
+            )
+            self.assertTrue(accepted.allowed)
+            self.assertEqual(accepted.verdict, "ALLOW")
+            self.assertIsNone(accepted.rejection_code)
+
+        legacy_ok = verifier.evaluate_hardware_signature_pqc_policy(
+            "COSE_SIGN1_ED25519_PURE",
+            "2027-12-31T23:59:59.999999999Z",
+            operation="verify",
+            usage_mode="legacy-use",
+        )
+        self.assertTrue(legacy_ok.allowed)
+        self.assertEqual(legacy_ok.verdict, "ALLOW_LEGACY_VERIFY_ONLY")
+        self.assertIsNone(legacy_ok.rejection_code)
 
     def test_adv_sa_14_fc10_blocks_local_aer_ideal_and_tau_inconclusive_with_freeze_gate(
         self,

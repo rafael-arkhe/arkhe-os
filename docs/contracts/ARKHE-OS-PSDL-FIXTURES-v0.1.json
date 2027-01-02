@@ -5577,6 +5577,523 @@
         "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
         "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
       }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T128",
+      "protocol_id": "UCF-MSG-007",
+      "protocol_name": "Syslog RFC 5424",
+      "version_profile": "RFC 5424 / RFC 5425 (Syslog sobre TLS)",
+      "domain": "UCF-MSG",
+      "layer": "P7",
+      "declaration_digest": "sha256:4c95df690c72837f6d8a2357c2d415c588eec65cf5bc6230e2a77bcf7b65df3f",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "SYSLOG_RFC5425_TLS_TRANSPORT_NEVER_SUBSTITUTES_EFFECT_CONFIRMATION",
+          "SYSLOG_TLS_PEER_CERT_DOES_NOT_GRANT_ARKHE_AUTHORITY",
+          "LOG_TRANSPORT_DELIVERY_DOES_NOT_PROVE_EXTERNAL_EFFECT_FINALITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Canal de transporte TLS RFC 5425 e certificado de coletor/emissor para Syslog RFC 5424 (UCF-MSG-007, P7; distinto do registro de logs em UCF-OBS-004) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada AT_LEAST_ONCE no transporte de logs RFC 5424 sobre TLS (RFC 5425) com enquadramento octet-counting; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) na transmissão TLS de mensagens Syslog RFC 5424/5425 (UCF-MSG-007) jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001; transporte de log/telemetria jamais substitui confirmação independente de efeito.",
+        "failure_semantics": "Queda do socket TLS RFC 5425, buffer overflow do encaminhador ou timeout pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "SYSLOG_RFC5425_TRANSPORT_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T129",
+      "protocol_id": "UCF-MSG-010",
+      "protocol_name": "BitTorrent tracker",
+      "version_profile": "BEP 0003 / BEP 0015 (BitTorrent Tracker)",
+      "domain": "UCF-MSG",
+      "layer": "P3",
+      "declaration_digest": "sha256:59617da3c411f147f4b29db7f14133194e985528a3e0feeee413b9f0cc043f6e",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "BITTORRENT_TRACKER_ANNOUNCE_DOES_NOT_PROVE_CONTENT_AVAILABILITY_OR_EFFECT_FINALITY",
+          "BITTORRENT_PEER_ID_OR_TRACKER_URL_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "info_hash, peer_id efêmero e endpoint HTTP/UDP BEP 0003 / BEP 0015 (BitTorrent tracker, P3) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT em anúncios e scrapes periódicos de descoberta P2P sem autenticação forte; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) em resposta announce/scrape de BitTorrent tracker jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001.",
+        "failure_semantics": "Lista de peers obsoleta, tracker indisponível ou timeout pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "BITTORRENT_TRACKER_EXCHANGE_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T130",
+      "protocol_id": "UCF-MSG-011",
+      "protocol_name": "BitTorrent PEX",
+      "version_profile": "BEP 0011 (BitTorrent PEX)",
+      "domain": "UCF-MSG",
+      "layer": "P3",
+      "declaration_digest": "sha256:de4f9a1df13a92e729ceea5c105849afd41ab6fdffc99969de6eaae05eb5025a",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "BITTORRENT_PEX_PEER_LIST_DOES_NOT_PROVE_PEER_AUTHENTICITY_OR_EFFECT_FINALITY",
+          "BITTORRENT_PEX_ANNOUNCEMENT_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Endereços IP/porta anunciados por peers vizinhos sob BEP 0011 (BitTorrent PEX, P3) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT em troca periódica oportunista de listas de peers (added/dropped); ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) na recepção de lista BitTorrent PEX jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001.",
+        "failure_semantics": "Endereços falsificados/inalcançáveis, churn de swarm ou timeout pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "BITTORRENT_PEX_EXCHANGE_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T131",
+      "protocol_id": "UCF-MSG-012",
+      "protocol_name": "Magnet URI",
+      "version_profile": "BEP 0009 (Magnet URI v1/v2)",
+      "domain": "UCF-MSG",
+      "layer": "P3",
+      "declaration_digest": "sha256:0078ee0403785ba1767143caa54249abd35d028940b9c3cb326d2cba3f21fd7e",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "MAGNET_URI_RESOLUTION_DOES_NOT_PROVE_PROVENANCE_OR_EFFECT_FINALITY",
+          "MAGNET_INFOHASH_OR_DISPLAY_NAME_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Parâmetro xt (urn:btih/urn:btmh) e metadados de referência BEP 0009 (Magnet URI v1/v2, P3) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT na resolução de metadados de conteúdo via DHT/trackers referenciados por Magnet URI; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) no parsing ou resolução de Magnet URI jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001.",
+        "failure_semantics": "Metadados indisponíveis no swarm, hash não resolvido ou timeout pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "MAGNET_URI_REFERENCE_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T132",
+      "protocol_id": "UCF-NET-012",
+      "protocol_name": "ICMP",
+      "version_profile": "RFC 792 / RFC 4443 (ICMP / ICMPv6)",
+      "domain": "UCF-NET",
+      "layer": "P2",
+      "declaration_digest": "sha256:b742ce891954da77f07a88a9b0013ce69672e9ddab2da084b7eb2283ed391fff",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "ICMP_ECHO_REPLY_DOES_NOT_PROVE_SERVICE_LIVENESS_OR_EFFECT_FINALITY",
+          "ICMP_SOURCE_IP_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Endereço IP de origem/destino e tipo/código de diagnóstico RFC 792 / RFC 4443 (ICMP / ICMPv6, P2) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT em datagramas de controle/diagnóstico L3 sujeitos a filtragem e rate-limiting; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) via ICMP Echo Reply ou mensagem de controle jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001.",
+        "failure_semantics": "Descarte silencioso por firewall, Destination Unreachable ou timeout ICMP pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "ICMP_DIAGNOSTIC_SAMPLE_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T133",
+      "protocol_id": "UCF-NET-023",
+      "protocol_name": "HLS",
+      "version_profile": "RFC 8216 (HTTP Live Streaming)",
+      "domain": "UCF-NET",
+      "layer": "P4",
+      "declaration_digest": "sha256:a6e53cca870173f4863b4a0901766fdde64bcf6f62401b5179a1751e9709d4c2",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "HLS_PLAYLIST_OR_SEGMENT_FETCH_DOES_NOT_PROVE_EFFECT_FINALITY",
+          "HLS_CDN_ORIGIN_OR_KEY_URI_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Origem HTTP/HTTPS de playlist M3U8, segmentos de mídia e URI de chave RFC 8216 (HLS, P4) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada AT_LEAST_ONCE em leitura HTTP/CDN de playlists e segmentos de mídia sob cache intermediário; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) via HTTP 200 de playlist/segmento HLS jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001.",
+        "failure_semantics": "Segmento expirado na janela deslizante, staleness de CDN ou timeout pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "HLS_MANIFEST_FETCH_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T134",
+      "protocol_id": "UCF-NET-024",
+      "protocol_name": "MPEG-DASH",
+      "version_profile": "ISO/IEC 23009-1 (MPEG-DASH)",
+      "domain": "UCF-NET",
+      "layer": "P4",
+      "declaration_digest": "sha256:0f149cca7ec355a10bb7051340ea9f49aea0100c36ec295d8040abe21ab629f3",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "MPEG_DASH_MPD_OR_SEGMENT_FETCH_DOES_NOT_PROVE_EFFECT_FINALITY",
+          "MPEG_DASH_ORIGIN_OR_DRM_HEADER_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Origem HTTP/HTTPS do manifesto MPD e segmentos ISO/IEC 23009-1 (MPEG-DASH, P4) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada AT_LEAST_ONCE em leitura adaptativa HTTP/CDN de manifestos MPD e segmentos de mídia; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) via HTTP 200 de manifesto MPD ou segmento MPEG-DASH jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001.",
+        "failure_semantics": "Dessincronização de timeline MPD, cache divergente ou timeout pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "MPEG_DASH_MANIFEST_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T135",
+      "protocol_id": "UCF-OBS-005",
+      "protocol_name": "NetFlow",
+      "version_profile": "RFC 3954 (NetFlow v9)",
+      "domain": "UCF-OBS",
+      "layer": "P7",
+      "declaration_digest": "sha256:8564af4dd169040fec59346c04c33c69124a57bb8edacd06e9dc583ce64feca6",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "NETFLOW_FLOW_EXPORT_NEVER_SUBSTITUTES_EFFECT_CONFIRMATION",
+          "NETFLOW_EXPORTER_SOURCE_ID_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Exporter IP, Source ID e templates de fluxo RFC 3954 (NetFlow v9, P7) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT em exportação unidirecional UDP de registros de telemetria de fluxo; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) na recepção de pacote NetFlow v9 jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001; telemetria de fluxo é evidência auxiliar e jamais substitui confirmação de efeito.",
+        "failure_semantics": "Perda de pacotes UDP, ausência de template v9 ou timeout de coletor pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "NETFLOW_V9_EXPORT_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T136",
+      "protocol_id": "UCF-OBS-006",
+      "protocol_name": "IPFIX",
+      "version_profile": "RFC 7011 (IPFIX)",
+      "domain": "UCF-OBS",
+      "layer": "P7",
+      "declaration_digest": "sha256:4b3670706656141458daa39ccbd66e9ed5550728051501b10363c5f4e2212ed9",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "IPFIX_FLOW_EXPORT_NEVER_SUBSTITUTES_EFFECT_CONFIRMATION",
+          "IPFIX_OBSERVATION_DOMAIN_ID_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Observation Domain ID, sessão SCTP/TCP/UDP/TLS e templates RFC 7011 (IPFIX, P7) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT (UDP) ou AT_LEAST_ONCE (SCTP/TCP) em exportação unidirecional de telemetria estruturada IPFIX; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) na recepção de mensagem IPFIX jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001; telemetria IPFIX é evidência auxiliar e jamais substitui confirmação de efeito.",
+        "failure_semantics": "Template ausente/revogado, desconexão do coletor ou timeout pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "IPFIX_EXPORT_RECORD_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T137",
+      "protocol_id": "UCF-OBS-007",
+      "protocol_name": "sFlow",
+      "version_profile": "sFlow v5 (RFC 3176)",
+      "domain": "UCF-OBS",
+      "layer": "P7",
+      "declaration_digest": "sha256:b9eeac97fc19f3826b1ad8c4ab9e248f31a5db7990d241b704309fa93676b1d2",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "SFLOW_STATISTICAL_SAMPLE_NEVER_SUBSTITUTES_EFFECT_CONFIRMATION",
+          "SFLOW_AGENT_ADDRESS_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Endereço do agente sFlow, sub_agent_id e sequência de datagramas sFlow v5 (RFC 3176, P7) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT em exportação estatística amostrada via UDP sem garantia de completude; ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) em amostra sFlow v5 jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001; amostragem de telemetria jamais substitui confirmação de efeito.",
+        "failure_semantics": "Perda de datagramas UDP, lacuna de sequence_number ou timeout de coletor pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "SFLOW_V5_SAMPLE_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T138",
+      "protocol_id": "UCF-P2P-004",
+      "protocol_name": "Discv4",
+      "version_profile": "Ethereum Discv4",
+      "domain": "UCF-P2P",
+      "layer": "P3",
+      "declaration_digest": "sha256:11c0b0a2ba39638631ffc3b18a1aa6c7c6e08af7c8b875b51efed55efdfd98d4",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "DISCV4_PONG_OR_NEIGHBORS_DOES_NOT_PROVE_EFFECT_FINALITY",
+          "DISCV4_NODE_PUBLIC_KEY_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Chave pública secp256k1 e assinatura de pacotes UDP Ethereum Discv4 (P3) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT em mensagens UDP de descoberta de peers (Ping/Pong/FindNode/Neighbors); ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) via pacote Pong ou Neighbors Discv4 jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001.",
+        "failure_semantics": "Perda de datagrama UDP, expiração de timestamp ou timeout Discv4 pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "DISCV4_DISCOVERY_TRANSCRIPT_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
+    },
+    {
+      "schema_version": "aos.ucf.psdl.v0.1",
+      "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+      "psd_id": "PSDL-T139",
+      "protocol_id": "UCF-P2P-005",
+      "protocol_name": "Discv5",
+      "version_profile": "Ethereum Discv5.1",
+      "domain": "UCF-P2P",
+      "layer": "P3",
+      "declaration_digest": "sha256:e270873672287f0b10e41b1775451b2757d499f172efec6aec1d171742384d32",
+      "epistemic_boundary": {
+        "promoted_to_verified": false,
+        "grants_arkhe_authority": false,
+        "ack_implies_verified": false,
+        "does_not_prove": [
+          "DISCV5_HANDSHAKE_OR_NODES_RESPONSE_DOES_NOT_PROVE_EFFECT_FINALITY",
+          "DISCV5_ENR_IDENTITY_DOES_NOT_GRANT_ARKHE_AUTHORITY"
+        ],
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+      },
+      "semantic_claims": {
+        "identity_semantics": "Ethereum Node Record (ENR), NodeID e sessão criptografada AES-GCM Ethereum Discv5.1 (P3) vinculados via AOS-IDENTITY-BINDING-001; sem autoridade Arkhe.",
+        "delivery_semantics": "Semântica declarada BEST_EFFORT em pacotes UDP cifrados de descoberta (WHOAREYOU/PING/PONG/FINDNODE/NODES/TALKREQ); ack_implies_finality=NEVER.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) via PONG, NODES ou TALKRESP Discv5.1 jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001.",
+        "failure_semantics": "Falha de handshake WHOAREYOU, perda de pacote UDP ou timeout Discv5.1 pós-despacho permanece estritamente UNCONFIRMED até reconciliação explícita sob AOS-RECOVERY-001.",
+        "timeout_state": "UNCONFIRMED",
+        "blind_retry_permitted": false
+      },
+      "evaluation_policy": {
+        "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+        "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+      },
+      "evidence_requirements": [
+        "AOS_EFFECT_RECONCILIATION_RECEIPT",
+        "DISCV5_DISCOVERY_TRANSCRIPT_DIGEST"
+      ],
+      "immutable_contract_refs": {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      }
     }
   ],
   "negative_psds": [

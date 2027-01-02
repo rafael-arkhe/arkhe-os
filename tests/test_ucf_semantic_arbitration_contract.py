@@ -3,10 +3,10 @@
 Valida:
 - `docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
 - `docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
-- `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (127 PSDs positivas PSDL-T001..T127,
+- `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (139 PSDs positivas PSDL-T001..T139,
   4 negativas PSDL-N001..N004 e 3 ArbitrationRecords: ED25519 pré-2028, ML_DSA_65 e HYBRID_ED25519_ML_DSA_65);
 - verificação cruzada determinística de `declaration_digest` entre `ARKHE-OS-PSDL-FIXTURES-v0.1.json`
-  e `docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json` (Ondas 1 + 2 + 3 + 4 + 5A = 126/138 em H0 + C2PA);
+  e `docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json` (Ondas 1 + 2 + 3 + 4 + 5 = 138/138 em H0 + C2PA);
 - recomputação determinística de `declaration_digest` e `record_digest` sob `AOS-JSON-C14N-1`
   excluindo estritamente os campos declarados em `digest_canonicalization.excluded_fields`;
 - verificação criptográfica Ed25519 (RFC 8032 puro em Python + paridade com `cryptography`
@@ -141,6 +141,7 @@ EXPECTED_POSITIVE_PROTOCOLS = (
     ("PSDL-T082", "Hyperlane"),
     ("PSDL-T083", "Axelar"),
     ("PSDL-T084", "Ethereum JSON-RPC"),
+    # Onda 5A — 14 R3 (PSDL-T085..T098) + 29 R2 (PSDL-T099..T127)
     ("PSDL-T085", "OpenVPN"),
     ("PSDL-T086", "SIP"),
     ("PSDL-T087", "XML-RPC"),
@@ -184,6 +185,19 @@ EXPECTED_POSITIVE_PROTOCOLS = (
     ("PSDL-T125", "IMAP"),
     ("PSDL-T126", "POP3"),
     ("PSDL-T127", "Syslog RFC 5424"),
+    # Onda 5 — 12 R1 restantes (PSDL-T128..T139)
+    ("PSDL-T128", "Syslog RFC 5424"),
+    ("PSDL-T129", "BitTorrent tracker"),
+    ("PSDL-T130", "BitTorrent PEX"),
+    ("PSDL-T131", "Magnet URI"),
+    ("PSDL-T132", "ICMP"),
+    ("PSDL-T133", "HLS"),
+    ("PSDL-T134", "MPEG-DASH"),
+    ("PSDL-T135", "NetFlow"),
+    ("PSDL-T136", "IPFIX"),
+    ("PSDL-T137", "sFlow"),
+    ("PSDL-T138", "Discv4"),
+    ("PSDL-T139", "Discv5"),
 )
 EXPECTED_WAVE3_R4_PSDS = tuple(f"PSDL-T{i:03d}" for i in range(27, 44))
 EXPECTED_WAVE4_P8_PSDS = tuple(f"PSDL-T{i:03d}" for i in range(53, 62))
@@ -342,8 +356,8 @@ def _assert_psdl_architecture_range_parity(
     deferred = psdl_schema["x-aos-contract"]["deferred_fragments"]
     cov = arch["reconciled_fixture_coverage"]
     _require(
-        deferred["range"] == "PSDL-T001..T127",
-        f"deferred_fragments.range esperado 'PSDL-T001..T127', obtido {deferred['range']!r}",
+        deferred["range"] == "PSDL-T001..T139",
+        f"deferred_fragments.range esperado 'PSDL-T001..T139', obtido {deferred['range']!r}",
     )
     _require(
         deferred["status"] == "EXECUTED_VERIFIED_IN_CI",
@@ -540,9 +554,9 @@ def _flip_last_hex_char(digest: str) -> str:
 def validate_catalog_psdl_cross_refs(catalog: dict[str, Any], fixtures: dict[str, Any]) -> None:
     """Guarda cruzada fail-closed: todo psd_ref concreto no catálogo UCF deve existir nas fixtures PSDL com digest idêntico."""
     positives = fixtures.get("positive_psds")
-    if not isinstance(positives, list) or len(positives) != 127:
+    if not isinstance(positives, list) or len(positives) != 139:
         raise ValueError(
-            "FAIL_CLOSED: esperadas 127 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+            "FAIL_CLOSED: esperadas 139 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
         )
 
     fixture_map: dict[str, tuple[str, str]] = {}
@@ -609,7 +623,7 @@ def validate_catalog_psdl_cross_refs(catalog: dict[str, Any], fixtures: dict[str
 
 
 def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
-    """Valida PSDL-T001..T127, rejeição fail-closed de PSDL-N001..N004, digests AOS-JSON-C14N-1 e paridade 100% com o Catálogo UCF."""
+    """Valida PSDL-T001..T139, rejeição fail-closed de PSDL-N001..N004, digests AOS-JSON-C14N-1 e paridade 100% com o Catálogo UCF."""
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
     psdl_validator = _build_validator(psdl_schema)
     excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
@@ -626,7 +640,7 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
     )
 
     positives = fixtures["positive_psds"]
-    _require(len(positives) == 127, f"esperadas 127 PSDs positivas, obtidas {len(positives)}")
+    _require(len(positives) == 139, f"esperadas 139 PSDs positivas, obtidas {len(positives)}")
     observed_pairs = tuple((p["psd_id"], p["protocol_name"]) for p in positives)
     _require(
         observed_pairs == EXPECTED_POSITIVE_PROTOCOLS,
@@ -644,11 +658,11 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
         )
         fixture_digests_by_psd_id[psd["psd_id"]] = (psd["protocol_id"], recomputed)
 
-    # Paridade 100% de digest entre as 127 PSDs positivas e o Catálogo UCF (126 protocolos H0 + C2PA em TAX-CORR-16)
+    # Paridade 100% de digest entre as 139 PSDs positivas e o Catálogo UCF (138 protocolos H0 + C2PA em TAX-CORR-16)
     h0_protocols = [p for p in catalog["protocols"] if p["conformance_state"] == "DISCOVERED"]
     _require(
-        len(h0_protocols) == 126,
-        f"esperados 126 protocolos H0 (DISCOVERED) no catálogo UCF, obtidos {len(h0_protocols)}",
+        len(h0_protocols) == 138,
+        f"esperados 138 protocolos H0 (DISCOVERED) no catálogo UCF, obtidos {len(h0_protocols)}",
     )
     matched_psd_ids: set[str] = set()
     for rec in h0_protocols:
@@ -692,7 +706,7 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
 
     _require(
         matched_psd_ids == set(fixture_digests_by_psd_id.keys()),
-        "todas as 127 PSDs positivas devem ter correspondência 100% no catálogo UCF",
+        "todas as 139 PSDs positivas devem ter correspondência 100% no catálogo UCF",
     )
 
     negatives = fixtures["negative_psds"]
@@ -705,7 +719,7 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
         errors = list(psdl_validator.iter_errors(neg["payload"]))
         _require(bool(errors), f"fixture negativa {neg['fixture_id']} foi aceita indevidamente")
 
-    # Guarda cruzada fail-closed 127/127 Catálogo UCF <-> Fixtures PSDL + teste de adulteração de 1 caractere
+    # Guarda cruzada fail-closed 139/139 Catálogo UCF <-> Fixtures PSDL + teste de adulteração de 1 caractere
     validate_catalog_psdl_cross_refs(catalog, fixtures)
 
     tampered_count = 0
@@ -719,8 +733,8 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
                 validate_catalog_psdl_cross_refs(mutated, fixtures)
             tampered_count += 1
     _require(
-        tampered_count == 126,
-        f"esperados 126 protocolos adulterados na guarda cruzada, obtidos {tampered_count}",
+        tampered_count == 138,
+        f"esperados 138 protocolos adulterados na guarda cruzada, obtidos {tampered_count}",
     )
 
     c2pa_idx = next(
@@ -805,7 +819,7 @@ def test_semantic_arbitration_architecture_v1_0_contract() -> None:
 
     cov = arch["reconciled_fixture_coverage"]
     _require(
-        cov["range"] == "PSDL-T001..T127",
+        cov["range"] == "PSDL-T001..T139",
         f"reconciled_fixture_coverage.range inesperado: {cov['range']!r}",
     )
     _require(
@@ -813,11 +827,11 @@ def test_semantic_arbitration_architecture_v1_0_contract() -> None:
         f"reconciled_fixture_coverage.status inesperado: {cov['status']!r}",
     )
     _require(
-        cov["positive_fixture_count"] == 127,
+        cov["positive_fixture_count"] == 139,
         f"positive_fixture_count inesperado: {cov['positive_fixture_count']!r}",
     )
     _require(
-        cov["catalog_cross_reference_count"] == 127,
+        cov["catalog_cross_reference_count"] == 139,
         f"catalog_cross_reference_count inesperado: {cov['catalog_cross_reference_count']!r}",
     )
 
@@ -825,7 +839,7 @@ def test_semantic_arbitration_architecture_v1_0_contract() -> None:
     _assert_psdl_architecture_range_parity(psdl_schema, arch)
     drifted_psdl = copy.deepcopy(psdl_schema)
     drifted_psdl["x-aos-contract"]["deferred_fragments"]["range"] = "PSDL-T001..T012"
-    with pytest.raises(AssertionError, match="PSDL-T001\\.\\.T127"):
+    with pytest.raises(AssertionError, match="PSDL-T001\\.\\.T139"):
         _assert_psdl_architecture_range_parity(drifted_psdl, arch)
 
     drifted_arch = copy.deepcopy(arch)
@@ -1553,17 +1567,15 @@ def _validate_catalog_psdl_cross_digests(
 
 
 def test_catalog_psdl_cross_digest_verification_and_iot_wave2_fail_closed() -> None:
-    """Valida Ondas 1–5A H0 (126/138 = 91.30%, 0 R4/R3/R2 pendentes = 100% H-SA-I02, 0 P8, 0 UCF-FIN, 16/16 taxonomia) e verificação cruzada fail-closed de digests."""
+    """Valida Ondas 1–5 H0 (138/138 = 100%, 0 NOT_ASSESSED, 0 R4/P8/UCF-FIN pendentes, 16/16 taxonomia) e verificação cruzada fail-closed de digests."""
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
     excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
     fixtures = _load_json(FIXTURES_PATH)
     catalog = _load_json(CATALOG_PATH)
 
     h0_count, pending_count = _validate_catalog_psdl_cross_digests(catalog, fixtures, excluded)
-    _require(h0_count == 126, f"esperados 126 protocolos H0, obtidos {h0_count}")
-    _require(
-        pending_count == 12, f"esperados 12 protocolos pendentes (R1), obtidos {pending_count}"
-    )
+    _require(h0_count == 138, f"esperados 138 protocolos H0, obtidos {h0_count}")
+    _require(pending_count == 0, f"esperados 0 protocolos pendentes, obtidos {pending_count}")
 
     protocols_by_id = {p["protocol_id"]: p for p in catalog["protocols"]}
     psds_by_id = {p["psd_id"]: p for p in fixtures["positive_psds"]}
@@ -1685,21 +1697,20 @@ def test_catalog_psdl_cross_digest_verification_and_iot_wave2_fail_closed() -> N
 
 
 def test_catalog_psdl_cross_reference_and_digests() -> None:
-    """Valida Onda 5A H0 (0 R4/R3/R2 pendentes = 100% H-SA-I02, 126/138 = 91.30% H0, 127/127 digests AOS-JSON-C14N-1 e EV-H-01/02/13)."""
+    """Valida Onda 5 H0 (138/138 = 100% em H0, 0 NOT_ASSESSED, 139/139 self-digests AOS-JSON-C14N-1, EV-H-01/02/13 e desambiguação Syslog RFC 5424)."""
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
     excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
     fixtures = _load_json(FIXTURES_PATH)
     catalog = _load_json(CATALOG_PATH)
 
     h0_count, pending_count = _validate_catalog_psdl_cross_digests(catalog, fixtures, excluded)
-    _require(h0_count >= 126, f"esperados >= 126/138 protocolos em H0, obtidos {h0_count}")
     _require(
-        h0_count == 126,
-        f"Onda 5A H0 deve conter exatamente 126/138 protocolos em H0, obtidos {h0_count}",
+        h0_count == 138,
+        f"Onda 5 H0 deve conter exatamente 138/138 (100%) protocolos em H0, obtidos {h0_count}",
     )
     _require(
-        pending_count == 12,
-        f"esperados 12 protocolos R1 em NOT_ASSESSED, obtidos {pending_count}",
+        pending_count == 0,
+        f"Onda 5 H0 exige 0 protocolos em NOT_ASSESSED, obtidos {pending_count}",
     )
 
     # 100% de H-SA-I02 (R2–R4): 0 protocolos R4, R3 ou R2 em NOT_ASSESSED
@@ -1711,7 +1722,7 @@ def test_catalog_psdl_cross_reference_and_digests() -> None:
     ]
     _require(
         not r2_r4_not_assessed,
-        f"Onda 5A H0 exige 0 protocolos R2–R4 em NOT_ASSESSED (100% H-SA-I02): {r2_r4_not_assessed}",
+        f"Onda 5 H0 exige 0 protocolos R2–R4 em NOT_ASSESSED (100% H-SA-I02): {r2_r4_not_assessed}",
     )
 
     # 100% de P8 (17/17 P8/UCF-ID-*) e 100% de UCF-FIN (4/4) promovidos a H0 (0 em NOT_ASSESSED)
@@ -1805,6 +1816,48 @@ def test_catalog_psdl_cross_reference_and_digests() -> None:
             and "safe_level_available=false" in finality,
             f"{psd_id} (Onda 5A UCF-P2P R2) deve declarar finality_profile (UCF-I30) e safe_level_available=false",
         )
+
+    # Onda 5: desambiguação explícita Syslog RFC 5424 entre UCF-OBS-004 (Logs / PSDL-T127)
+    # e UCF-MSG-007 (Transporte de logs RFC 5425 / PSDL-T128)
+    protocols_by_id = {p["protocol_id"]: p for p in catalog["protocols"]}
+    obs_syslog = protocols_by_id["UCF-OBS-004"]
+    msg_syslog = protocols_by_id["UCF-MSG-007"]
+    _require(
+        obs_syslog["name"] == "Syslog RFC 5424" and msg_syslog["name"] == "Syslog RFC 5424",
+        "UCF-OBS-004 e UCF-MSG-007 devem manter o nome canônico 'Syslog RFC 5424'",
+    )
+    obs_psd_id = obs_syslog["psd_ref"]["psd_id"]
+    msg_psd_id = msg_syslog["psd_ref"]["psd_id"]
+    _require(
+        obs_psd_id == "PSDL-T127" and msg_psd_id == "PSDL-T128" and obs_psd_id != msg_psd_id,
+        f"Syslog RFC 5424 deve manter psd_id distintos (PSDL-T127 vs PSDL-T128), obtido {obs_psd_id!r} vs {msg_psd_id!r}",
+    )
+    obs_psd = psds_by_id[obs_psd_id]
+    msg_psd = psds_by_id[msg_psd_id]
+    _require(
+        obs_psd["protocol_id"] == "UCF-OBS-004"
+        and msg_psd["protocol_id"] == "UCF-MSG-007"
+        and obs_psd["declaration_digest"] != msg_psd["declaration_digest"],
+        "UCF-OBS-004 e UCF-MSG-007 devem possuir protocol_id e declaration_digest distintos",
+    )
+    _require(
+        obs_psd["domain"] == "UCF-OBS"
+        and msg_psd["domain"] == "UCF-MSG"
+        and "RFC 5425" in msg_psd["version_profile"],
+        "UCF-OBS-004 (Logs) e UCF-MSG-007 (Transporte RFC 5425) devem manter domínios e perfis distintos",
+    )
+    _require(
+        "SYSLOG_OBS_EVENT_TRANSMISSION_DOES_NOT_PROVE_EXTERNAL_EFFECT_FINALITY"
+        in obs_psd["epistemic_boundary"]["does_not_prove"]
+        and "SYSLOG_OBSERVABILITY_LOG_IS_AUXILIARY_EVIDENCE_ONLY"
+        in obs_psd["epistemic_boundary"]["does_not_prove"],
+        "PSDL-T127 (UCF-OBS-004) deve explicitar em does_not_prove que log/telemetria jamais substitui confirmação de efeito",
+    )
+    _require(
+        "SYSLOG_RFC5425_TLS_TRANSPORT_NEVER_SUBSTITUTES_EFFECT_CONFIRMATION"
+        in msg_psd["epistemic_boundary"]["does_not_prove"],
+        "PSDL-T128 (UCF-MSG-007) deve explicitar em does_not_prove que transporte de log jamais substitui confirmação de efeito",
+    )
 
 
 def _validate_modbus_audp_rtu_epistemic_lock(

@@ -130,19 +130,28 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "boot_session_id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "evidence_profile_ref": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "payload_format": {
           "type": "string",
@@ -163,13 +172,19 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "pattern": "^[A-Za-z0-9+/=_-]+$"
+          "pattern": "^[A-Za-z0-9+/=_-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "opaque_signature_blob": {
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "pattern": "^[A-Za-z0-9+/=_-]+$"
+          "pattern": "^[A-Za-z0-9+/=_-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "external_validation_required": {
           "type": "boolean",
@@ -212,13 +227,19 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "boot_session_id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "component_role": {
           "type": "string",
@@ -240,19 +261,28 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
-          "pattern": "^ABSTRACT_SLOT_[A-Z0-9_]+$"
+          "pattern": "^ABSTRACT_SLOT_[A-Z0-9_]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "digest_algorithm_ref": {
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
-          "pattern": "^ALG_REF_[A-Z0-9_]+$"
+          "pattern": "^ALG_REF_[A-Z0-9_]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "digest_hex_placeholder": {
           "type": "string",
           "minLength": 16,
           "maxLength": 128,
-          "pattern": "^([0-9a-f]{2})+$"
+          "pattern": "^([0-9a-f]{2})+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "measurement_source_class": {
           "type": "string",
@@ -298,25 +328,37 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "boot_session_id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "quote_format_ref": {
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
-          "pattern": "^QUOTE_FMT_[A-Z0-9_]+$"
+          "pattern": "^QUOTE_FMT_[A-Z0-9_]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "nonce_binding_ref": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "selected_slots_count": {
           "type": "integer",
@@ -327,13 +369,19 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "pattern": "^[A-Za-z0-9+/=_-]+$"
+          "pattern": "^[A-Za-z0-9+/=_-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "opaque_signature_bytes_b64": {
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "pattern": "^[A-Za-z0-9+/=_-]+$"
+          "pattern": "^[A-Za-z0-9+/=_-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "hardware_selected": {
           "type": "boolean",
@@ -371,13 +419,19 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "boot_session_id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "chain_length": {
           "type": "integer",
@@ -407,7 +461,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128,
-                "pattern": "^[A-Za-z0-9._:-]+$"
+                "pattern": "^[A-Za-z0-9._:-]+$",
+                "not": {
+                  "pattern": "[\\r\\n]"
+                }
               },
               "previous_entry_ref": {
                 "oneOf": [
@@ -418,7 +475,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "pattern": "^[A-Za-z0-9._:-]+$"
+                    "pattern": "^[A-Za-z0-9._:-]+$",
+                    "not": {
+                      "pattern": "[\\r\\n]"
+                    }
                   }
                 ]
               },
@@ -426,7 +486,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64,
-                "pattern": "^[A-Z0-9_]+$"
+                "pattern": "^[A-Z0-9_]+$",
+                "not": {
+                  "pattern": "[\\r\\n]"
+                }
               }
             }
           }
@@ -465,13 +528,19 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "policy_version": {
           "type": "string",
           "minLength": 5,
           "maxLength": 64,
-          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "policy_scope": {
           "type": "string",
@@ -551,31 +620,46 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "boot_session_id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "envelope_ref": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "policy_ref": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "nonce_ref": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "requested_checks": {
           "type": "array",
@@ -640,19 +724,28 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "request_id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "boot_session_id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "structural_status": {
           "type": "string",
@@ -710,7 +803,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "pattern": "^[A-Z0-9_-]+$"
+            "pattern": "^[A-Z0-9_-]+$",
+            "not": {
+              "pattern": "[\\r\\n]"
+            }
           }
         },
         "boot_integrity_verified_authorized": {

@@ -776,8 +776,11 @@ def test_homologation_protocol_references_offline_cli_verifier() -> None:
     "codename",
     [
         "class-GM45K",
+        "class-gm45k",
         "class-grizzly",
+        "class-GRIZZLY",
         "class-malibu",
+        "class-MALIBU",
         "GM45K",
         "grizzly",
         "malibu",

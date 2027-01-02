@@ -4132,8 +4132,26 @@ fn validate_p10_mcp_2026_07_28_normative_contract(
     }
 
     // 2. Bloco p10_mcp_adapter_interface.mcp_protocol_governance no contrato de interface UCF.
-    let gov = adapter_contract
-        .pointer("/p10_mcp_adapter_interface/mcp_protocol_governance")
+    let p10 = adapter_contract
+        .get("p10_mcp_adapter_interface")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "FAIL_CLOSED: p10_mcp_adapter_interface ausente".to_string())?;
+    let supported_eras_arr = p10
+        .get("supported_protocol_eras")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "FAIL_CLOSED: p10_mcp_adapter_interface.supported_protocol_eras ausente".to_string()
+        })?;
+    let supported_eras: Vec<&str> = supported_eras_arr
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if supported_eras.len() != supported_eras_arr.len() {
+        return Err("FAIL_CLOSED: supported_protocol_eras contém elemento não textual".to_string());
+    }
+
+    let gov = p10
+        .get("mcp_protocol_governance")
         .and_then(Value::as_object)
         .ok_or_else(|| {
             "FAIL_CLOSED: p10_mcp_adapter_interface.mcp_protocol_governance ausente".to_string()
@@ -4149,20 +4167,31 @@ fn validate_p10_mcp_2026_07_28_normative_contract(
                 .to_string(),
         );
     }
-    let impl_versions: Vec<&str> = gov
+    let impl_versions_arr = gov
         .get("currently_implemented_protocol_versions")
         .and_then(Value::as_array)
-        .ok_or_else(|| "FAIL_CLOSED: currently_implemented_protocol_versions ausente".to_string())?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    if impl_versions != vec!["2025-03-26", "2024-11-05"] {
+        .ok_or_else(|| {
+            "FAIL_CLOSED: currently_implemented_protocol_versions ausente".to_string()
+        })?;
+    let impl_versions: Vec<&str> = impl_versions_arr.iter().filter_map(Value::as_str).collect();
+    if impl_versions.len() != impl_versions_arr.len() {
+        return Err(
+            "FAIL_CLOSED: currently_implemented_protocol_versions contém elemento não textual"
+                .to_string(),
+        );
+    }
+    if impl_versions != vec!["2026-07-28", "2025-03-26", "2024-11-05"] {
         return Err(format!(
             "FAIL_CLOSED: currently_implemented_protocol_versions divergente de rpc.rs: {impl_versions:?}"
         ));
     }
+    if supported_eras != impl_versions {
+        return Err(format!(
+            "FAIL_CLOSED: divergência entre supported_protocol_eras ({supported_eras:?}) e currently_implemented_protocol_versions ({impl_versions:?})"
+        ));
+    }
 
-    // Dualidade server/discover vs. initialize (server/discover postergado para etapa 2).
+    // Dualidade server/discover vs. initialize (server/discover implementado e ativo em rpc.rs).
     let duality = gov
         .get("handshake_duality")
         .and_then(Value::as_object)
@@ -4170,7 +4199,7 @@ fn validate_p10_mcp_2026_07_28_normative_contract(
     for (field, expected) in [
         ("stateless_discovery_method", "server/discover"),
         ("stateful_handshake_method", "initialize"),
-        ("server_discover_handler_status", "DEFERRED_STAGE_2"),
+        ("server_discover_handler_status", "IMPLEMENTED_ACTIVE"),
         ("initialize_handler_status", "IMPLEMENTED_LEGACY_COMPAT"),
     ] {
         if duality.get(field).and_then(Value::as_str) != Some(expected) {
@@ -4391,10 +4420,11 @@ fn validate_p10_mcp_2026_07_28_normative_contract(
     Ok(())
 }
 
-/// Guardrail 1 — Teste consumidor fail-closed (Rank 2 — Somente Contrato Normativo P10):
+/// Guardrail 1 — Teste consumidor fail-closed (Contrato Normativo P10 e coerência mútua):
 /// valida a paridade entre `ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json` e
 /// `AOS-UCF-CONFORMANCE-MATRIX-v0.1.json` para a revisão MCP `2026-07-28` (dualidade
-/// `server/discover` vs. `initialize` com `server/discover` postergado para etapa 2),
+/// `server/discover` vs. `initialize` com `server/discover` ativo `IMPLEMENTED_ACTIVE` e
+/// igualdade entre `supported_protocol_eras` e `currently_implemented_protocol_versions`),
 /// depreciação de `Roots`, invariante `reference_impl != production_ready` e preservação
 /// das travas `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`.
 #[test]
@@ -4450,14 +4480,14 @@ fn p10_mcp_2026_07_28_duality_roots_deprecation_and_reference_impl_guard() {
         "ausência de p10_mcp_protocol_duality_2026_07_28 na matriz deve falhar fechado"
     );
 
-    // Negativo 3: marcar prematuramente server/discover como implementado ou concedendo autoridade deve falhar fechado.
-    let mut premature_discover = adapter_contract.clone();
-    premature_discover["p10_mcp_adapter_interface"]["mcp_protocol_governance"]
-        ["handshake_duality"]["server_discover_handler_status"] = json!("IMPLEMENTED");
+    // Negativo 3: rebaixar server/discover para DEFERRED_STAGE_2 ou conceder autoridade deve falhar fechado.
+    let mut deferred_discover = adapter_contract.clone();
+    deferred_discover["p10_mcp_adapter_interface"]["mcp_protocol_governance"]
+        ["handshake_duality"]["server_discover_handler_status"] = json!("DEFERRED_STAGE_2");
     assert!(
-        validate_p10_mcp_2026_07_28_normative_contract(&premature_discover, &conformance_matrix)
+        validate_p10_mcp_2026_07_28_normative_contract(&deferred_discover, &conformance_matrix)
             .is_err(),
-        "promoção prematura de server/discover antes da etapa 2 deve falhar fechado"
+        "regressão de server/discover para DEFERRED_STAGE_2 deve falhar fechado"
     );
 
     let mut discover_grants_auth = adapter_contract.clone();
@@ -4534,5 +4564,33 @@ fn p10_mcp_2026_07_28_duality_roots_deprecation_and_reference_impl_guard() {
         validate_p10_mcp_2026_07_28_normative_contract(&adapter_contract, &drifted_matrix_rev)
             .is_err(),
         "divergência de spec_revision entre contrato de interface e matriz deve falhar fechado"
+    );
+
+    // Negativo 8: divergência entre supported_protocol_eras e currently_implemented_protocol_versions deve falhar fechado.
+    let mut drifted_supported_eras = adapter_contract.clone();
+    drifted_supported_eras["p10_mcp_adapter_interface"]["supported_protocol_eras"] =
+        json!(["2025-03-26", "2024-11-05"]);
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(
+            &drifted_supported_eras,
+            &conformance_matrix
+        )
+        .is_err(),
+        "divergência de supported_protocol_eras frente a currently_implemented_protocol_versions deve falhar fechado"
+    );
+
+    let mut drifted_impl_versions = adapter_contract.clone();
+    drifted_impl_versions["p10_mcp_adapter_interface"]["mcp_protocol_governance"]
+        ["currently_implemented_protocol_versions"] = json!(["2025-03-26", "2024-11-05"]);
+    let mut drifted_matrix_versions = conformance_matrix.clone();
+    drifted_matrix_versions["p10_mcp_protocol_duality_2026_07_28"]
+        ["currently_implemented_protocol_versions"] = json!(["2025-03-26", "2024-11-05"]);
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(
+            &drifted_impl_versions,
+            &drifted_matrix_versions
+        )
+        .is_err(),
+        "omissão de 2026-07-28 em currently_implemented_protocol_versions deve falhar fechado"
     );
 }

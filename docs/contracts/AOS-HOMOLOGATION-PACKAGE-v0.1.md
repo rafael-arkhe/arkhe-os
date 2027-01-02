@@ -55,6 +55,15 @@ Este documento consolida o pacote normativo **`AOS-HOMOLOGATION-PACKAGE`** em `r
 - **Onda 4 — `AOS-FS-001` (`G6`):** `AOS-FX-029`, `AOS-FX-030`, `AOS-FX-031`, `AOS-FX-032`, `AOS-FX-033`, `AOS-FX-034`.
 - **Onda 4 — `AOS-EVIDENCE-001` (`G6`, `G11–G12`):** `AOS-FX-035`, `AOS-FX-036`, `AOS-FX-037`, `AOS-FX-038`, `AOS-FX-039`, `AOS-FX-040`.
 
+### 2.2 Referências Somente-Leitura Aditivas (`ASFC-v0.1` e `ERSC-v0.1`)
+
+Sem alterar o catálogo fechado dos 11 contratos (`AOS-HW-001`..`AOS-EVIDENCE-001`) nem os contratos do Gate `G0` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`), este pacote registra as seguintes referências aditivas estritamente somente-leitura (`READ_ONLY_REFERENCE`), preservando integralmente as travas `SPECIFIED_DRAFT`, `IMPLEMENTATION = NOT_AUTHORIZED`, `HOMOLOGATION = NOT_ESTABLISHED` e `FREEZE = NOT_AUTHORIZED`:
+
+| Short ID | Contrato Normativo (`contract_id`) | Schema Fechado (`schema_path`) | `$id` Canônico | Relação | Mutação Gate `G0` |
+| --- | --- | --- | --- | --- | --- |
+| `ASFC-v0.1` | `ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1` | `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | `READ_ONLY_REFERENCE` | `false` |
+| `ERSC-v0.1` | `ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1` | `docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` | `READ_ONLY_REFERENCE` | `false` |
+
 ---
 
 ## 3. Níveis de Verificação (`T0–T7`)

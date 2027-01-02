@@ -2740,7 +2740,7 @@ def run_self_test(
         # Caso negativo EX-I03 / DEP-T08: data calendárica impossível em DD-POS-001 (com digest recalculado)
         tampered_cal = copy.deepcopy(threat_fixtures)
         cal_payload = tampered_cal["fixtures"][0]["cou_payload"]
-        cal_payload["created_at"] = "2026-02-31T12:00:00.000000000Z"
+        cal_payload["created_at"] = "2026-02-31T09:10:00.123456789Z"
         cal_payload["cou_digest"] = compute_cou_digest(cal_payload)
         cal_codes = [
             e.code
@@ -2748,7 +2748,7 @@ def run_self_test(
         ]
         cal_ok = "EX_I03_IMPOSSIBLE_CALENDAR_DATE" in cal_codes
         record_case(
-            "negative_threat_fixture_impossible_calendar_date_rejected",
+            "negative_threat_fixture_ex_i03_impossible_calendar_date_rejected",
             cal_ok,
             "rejeitado com EX_I03_IMPOSSIBLE_CALENDAR_DATE"
             if cal_ok

@@ -2065,3 +2065,64 @@ def test_cli_verifier_validate_threat_matrix_and_fixtures_rejects_impossible_mig
     assert "EX_I03_IMPOSSIBLE_CALENDAR_DATE" in codes, (
         f"esperado EX_I03_IMPOSSIBLE_CALENDAR_DATE para migrated_at impossível, obtido {codes}"
     )
+
+
+def test_cli_verifier_threat_fixtures_rejects_dd_pos_001_trailing_newline_and_impossible_date() -> (
+    None
+):
+    """Falha se _find_disallowed_line_break_paths ou _validate_ex_i03_real_calendar_utc for removida de validate_threat_matrix_and_fixtures."""
+    verifier = _load_cli_verifier_module()
+    threat_matrix = json.loads((REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8"))
+    threat_fixtures = json.loads((REPO_ROOT / FIXTURES_REL_PATH).read_text(encoding="utf-8"))
+    _, cou_validator = _load_cou_s1_validator(REPO_ROOT)
+
+    # 1. Mutação de trailing \n em DD-POS-001 (com digest recalculado para isolar o check de quebra de linha)
+    mutated_nl = copy.deepcopy(threat_fixtures)
+    dd_pos_nl = next(
+        f["cou_payload"] for f in mutated_nl["fixtures"] if f["fixture_id"] == "DD-POS-001"
+    )
+    dd_pos_nl["cou_id"] = f"{dd_pos_nl['cou_id']}\n"
+    dd_pos_nl["cou_digest"] = verifier.compute_cou_digest(dd_pos_nl)
+    nl_codes = [
+        v.code
+        for v in verifier.validate_threat_matrix_and_fixtures(
+            threat_matrix, mutated_nl, cou_validator
+        )
+    ]
+    assert "THREAT_FIXTURE_DISALLOWED_LINE_BREAK" in nl_codes, (
+        f"esperado THREAT_FIXTURE_DISALLOWED_LINE_BREAK para DD-POS-001 com \\n, obtido {nl_codes}"
+    )
+
+    # 2. Mutação de data calendárica impossível 2026-02-31 em DD-POS-001 (EX-I03)
+    mutated_cal = copy.deepcopy(threat_fixtures)
+    dd_pos_cal = next(
+        f["cou_payload"] for f in mutated_cal["fixtures"] if f["fixture_id"] == "DD-POS-001"
+    )
+    dd_pos_cal["created_at"] = "2026-02-31T09:10:00.123456789Z"
+    dd_pos_cal["cou_digest"] = verifier.compute_cou_digest(dd_pos_cal)
+    cal_codes = [
+        v.code
+        for v in verifier.validate_threat_matrix_and_fixtures(
+            threat_matrix, mutated_cal, cou_validator
+        )
+    ]
+    assert "EX_I03_IMPOSSIBLE_CALENDAR_DATE" in cal_codes, (
+        f"esperado EX_I03_IMPOSSIBLE_CALENDAR_DATE para DD-POS-001 com 2026-02-31, obtido {cal_codes}"
+    )
+
+    # 3. Mutação de data calendárica impossível 2026-02-31 no DD-NEG-001 reparado (EX-I03)
+    mutated_neg = copy.deepcopy(threat_fixtures)
+    dd_neg_cal = next(
+        f["cou_payload"] for f in mutated_neg["fixtures"] if f["fixture_id"] == "DD-NEG-001"
+    )
+    dd_neg_cal["created_at"] = "2026-02-31T09:10:00.123456789Z"
+    dd_neg_cal["cou_digest"] = verifier.compute_cou_digest(dd_neg_cal)
+    neg_codes = [
+        v.code
+        for v in verifier.validate_threat_matrix_and_fixtures(
+            threat_matrix, mutated_neg, cou_validator
+        )
+    ]
+    assert "EX_I03_IMPOSSIBLE_CALENDAR_DATE" in neg_codes, (
+        f"esperado EX_I03_IMPOSSIBLE_CALENDAR_DATE para DD-NEG-001 reparado com 2026-02-31, obtido {neg_codes}"
+    )

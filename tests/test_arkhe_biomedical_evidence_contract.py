@@ -1481,7 +1481,7 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
         "negative_threat_model_doc_deployment_authorized_rejected",
         "negative_threat_fixture_digest_laundering_rejected",
         "negative_threat_fixture_trailing_newline_rejected",
-        "negative_threat_fixture_impossible_calendar_date_rejected",
+        "negative_threat_fixture_ex_i03_impossible_calendar_date_rejected",
         "negative_db_schema_missing_root_unevaluated_rejected",
         "negative_registry_manifest_missing_db_arch_rejected",
         "negative_policy_duplicate_invariant_definitions_rejected",

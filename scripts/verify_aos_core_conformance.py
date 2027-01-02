@@ -2160,6 +2160,26 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
                     _loads_strict_json(raw_payload)
                 self.assertTrue(ctx.exception.code)
 
+    def test_aos_core_conformance_workflow_wires_polyglot_python_suite(self) -> None:
+        """Garante que aos-core-conformance.yml executa a suíte poliglota sob python3 -O."""
+        repo_root = Path(__file__).resolve().parent.parent
+        workflow_path = repo_root / ".github/workflows/aos-core-conformance.yml"
+        workflow_text = workflow_path.read_text(encoding="utf-8")
+        active_text = "\n".join(
+            line for line in workflow_text.splitlines() if not line.lstrip().startswith("#")
+        )
+        wired_pattern = re.compile(
+            r"(?m)^\s*run:\s*(?:[|>][+-]?\s*\n\s*)?"
+            r"python3\s+-O\s+-m\s+unittest\s+scripts/verify_aos_core_conformance\.py"
+            r"(?:\s+-v)?\s*$"
+        )
+        self.assertRegex(
+            active_text,
+            wired_pattern,
+            "aos-core-conformance.yml deve invocar "
+            "`python3 -O -m unittest scripts/verify_aos_core_conformance.py`",
+        )
+
 
 POLYGLOT_MAX_EXTENSIONS = 32
 POLYGLOT_MAX_CAUSAL_PARENTS = 256

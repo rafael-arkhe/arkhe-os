@@ -119,6 +119,18 @@ class FailsafeReason(str, Enum):
     NO_HEARTBEAT_ON_ARM = "NO_HEARTBEAT_ON_ARM"
 
 
+def _require_strict_int(name: str, value: Any) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"{name} deve ser um inteiro estrito (obtido: {value!r}).")
+    return value
+
+
+def _require_finite(name: str, value: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{name} deve ser um número finito (obtido: {value!r}).")
+    return float(value)
+
+
 @dataclass(frozen=True)
 class FailsafeWatchdogContract:
     """Contrato temporal canônico do watchdog Arkhe para veículos aéreos."""
@@ -128,19 +140,28 @@ class FailsafeWatchdogContract:
     certified_deenergize_deadline_ms: int = DEFAULT_CERTIFIED_DEENERGIZE_DEADLINE_MS
 
     def __post_init__(self) -> None:
-        if self.supervision_period_ms <= 0:
+        supervision_period_ms = _require_strict_int(
+            "supervision_period_ms", self.supervision_period_ms
+        )
+        active_cutoff_deadline_ms = _require_strict_int(
+            "active_cutoff_deadline_ms", self.active_cutoff_deadline_ms
+        )
+        certified_deenergize_deadline_ms = _require_strict_int(
+            "certified_deenergize_deadline_ms", self.certified_deenergize_deadline_ms
+        )
+        if supervision_period_ms <= 0:
             raise ValueError("supervision_period_ms deve ser positivo (> 0 ms).")
-        if self.active_cutoff_deadline_ms < self.supervision_period_ms:
+        if active_cutoff_deadline_ms < supervision_period_ms:
             raise ValueError("active_cutoff_deadline_ms deve ser >= supervision_period_ms.")
-        if self.active_cutoff_deadline_ms > DEFAULT_ACTIVE_CUTOFF_DEADLINE_MS:
+        if active_cutoff_deadline_ms > DEFAULT_ACTIVE_CUTOFF_DEADLINE_MS:
             raise ValueError(
                 f"active_cutoff_deadline_ms excede o limite de {DEFAULT_ACTIVE_CUTOFF_DEADLINE_MS} ms."
             )
-        if self.certified_deenergize_deadline_ms <= self.active_cutoff_deadline_ms:
+        if certified_deenergize_deadline_ms <= active_cutoff_deadline_ms:
             raise ValueError(
                 "certified_deenergize_deadline_ms deve ser > active_cutoff_deadline_ms."
             )
-        if self.certified_deenergize_deadline_ms > DEFAULT_CERTIFIED_DEENERGIZE_DEADLINE_MS:
+        if certified_deenergize_deadline_ms > DEFAULT_CERTIFIED_DEENERGIZE_DEADLINE_MS:
             raise ValueError(
                 "certified_deenergize_deadline_ms excede o limite de "
                 f"{DEFAULT_CERTIFIED_DEENERGIZE_DEADLINE_MS} ms."
@@ -156,11 +177,14 @@ class BatteryPolicy:
     sag_coeff_v: float = 0.25
 
     def __post_init__(self) -> None:
-        if self.rearm_lockout_cell_v <= 0.0:
+        landing_alert_v = _require_finite("landing_alert_cell_v", self.landing_alert_cell_v)
+        rearm_lockout_v = _require_finite("rearm_lockout_cell_v", self.rearm_lockout_cell_v)
+        sag_coeff_v = _require_finite("sag_coeff_v", self.sag_coeff_v)
+        if rearm_lockout_v <= 0.0:
             raise ValueError("rearm_lockout_cell_v deve ser positivo.")
-        if self.landing_alert_cell_v <= self.rearm_lockout_cell_v:
+        if landing_alert_v <= rearm_lockout_v:
             raise ValueError("landing_alert_cell_v deve ser > rearm_lockout_cell_v.")
-        if self.sag_coeff_v < 0.0:
+        if sag_coeff_v < 0.0:
             raise ValueError("sag_coeff_v não pode ser negativo.")
 
 
@@ -258,12 +282,6 @@ MAX_ANGLE_DEG: float = 45.0
 ANGLE_CONVERGENCE_ALPHA: float = 0.25
 
 
-def _require_finite(name: str, value: float) -> float:
-    if not math.isfinite(value):
-        raise ValueError(f"{name} deve ser um número finito (obtido: {value!r}).")
-    return value
-
-
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
@@ -289,6 +307,8 @@ class MultirotorFailsafeHarness:
         self._arming_state: ArmingState = ArmingState.DISARMED
         self._rearm_locked: bool = False
         self._latched_reason: FailsafeReason = FailsafeReason.NONE
+        self._require_disarm_cycle: bool = False
+        self._disarm_cycle_reason: FailsafeReason = FailsafeReason.NONE
         self._time_since_heartbeat_ms: int = 0
         self._rc_cutoff_elapsed_ms: int | None = None
         self._roll_deg: float = 0.0
@@ -311,15 +331,18 @@ class MultirotorFailsafeHarness:
         self._arming_state = ArmingState.DISARMED
         self._rearm_locked = False
         self._latched_reason = FailsafeReason.NONE
+        self._require_disarm_cycle = False
+        self._disarm_cycle_reason = FailsafeReason.NONE
         self._time_since_heartbeat_ms = 0
         self._rc_cutoff_elapsed_ms = None
         self._roll_deg = 0.0
         self._pitch_deg = 0.0
 
     def _validate_step_input(self, step_input: StepInput) -> None:
-        if step_input.dt_ms != self._watchdog_contract.supervision_period_ms:
+        dt_ms = _require_strict_int("dt_ms", step_input.dt_ms)
+        if dt_ms != self._watchdog_contract.supervision_period_ms:
             raise ValueError(
-                f"dt_ms ({step_input.dt_ms}) deve corresponder exatamente ao período de "
+                f"dt_ms ({dt_ms}) deve corresponder exatamente ao período de "
                 f"supervisão ({self._watchdog_contract.supervision_period_ms} ms)."
             )
         throttle = _require_finite("throttle_cmd", step_input.throttle_cmd)
@@ -402,6 +425,8 @@ class MultirotorFailsafeHarness:
             and (step_input.arm_request or self._arming_state == ArmingState.ARMED)
         ):
             self._transition_stage(WatchdogStage.ACTIVE_CUTOFF)
+            self._require_disarm_cycle = True
+            self._disarm_cycle_reason = FailsafeReason.BENCH_PROPS_INSTALLED
             if not self._rearm_locked:
                 self._arming_state = ArmingState.DISARMED
             return self._finalize_fail_closed_step(
@@ -414,6 +439,8 @@ class MultirotorFailsafeHarness:
             if self._rc_cutoff_elapsed_ms is None:
                 self._rc_cutoff_elapsed_ms = self._time_since_heartbeat_ms
             self._transition_stage(WatchdogStage.ACTIVE_CUTOFF)
+            self._require_disarm_cycle = True
+            self._disarm_cycle_reason = FailsafeReason.RC_LOSS
             if not self._rearm_locked:
                 self._arming_state = ArmingState.DISARMED
             return self._finalize_fail_closed_step(
@@ -432,6 +459,13 @@ class MultirotorFailsafeHarness:
 
         # 5. Transição de armamento solicitada pelo operador.
         if step_input.arm_request:
+            if self._require_disarm_cycle:
+                self._arming_state = ArmingState.DISARMED
+                self._transition_stage(WatchdogStage.ACTIVE_CUTOFF)
+                return self._finalize_fail_closed_step(
+                    step_input=step_input,
+                    reason=self._disarm_cycle_reason,
+                )
             if self._arming_state == ArmingState.DISARMED and not step_input.heartbeat_ok:
                 self._transition_stage(WatchdogStage.SUPERVISION)
                 return self._finalize_fail_closed_step(
@@ -441,6 +475,9 @@ class MultirotorFailsafeHarness:
             self._arming_state = ArmingState.ARMED
         else:
             self._arming_state = ArmingState.DISARMED
+            if step_input.heartbeat_ok:
+                self._require_disarm_cycle = False
+                self._disarm_cycle_reason = FailsafeReason.NONE
 
         # 6. Avaliação de tensão LiPo com sag sob carga de empuxo.
         candidate_thrust = (

@@ -2601,6 +2601,18 @@ def verify_cose_sign1_envelope(
     )
 
 
+def loads_strict_json_object(
+    raw: str,
+    *,
+    invariant_id: str,
+    error_code: str,
+) -> dict[str, Any]:
+    """Carrega objeto JSON estrito (AACA/F0.1) rejeitando chaves duplicadas, colisão NFC e NaN/Infinity."""
+    raise NotImplementedError(
+        "loads_strict_json_object será implementado na etapa de endurecimento JSON estrito."
+    )
+
+
 def load_canonical_aos_cp_vectors(vectors_path: Path | None = None) -> dict[str, Any]:
     """Carrega e valida os metadados normativos de docs/contracts/vectors/aos-cp-vectors-v0.1.json."""
     target = (

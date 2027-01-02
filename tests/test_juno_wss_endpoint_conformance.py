@@ -81,8 +81,10 @@ from tools.juno_wss_conformance import (  # noqa: E402
     guard_no_implicit_promotion,
     guard_three_layer_conformance_promotion,
     load_canonical_aos_cp_vectors,
+    loads_strict_json_object,
     main,
     run_conformance_harness,
+    run_self_test,
     validate_no_connection_only_critical_state,
     validate_protocol_and_scheme,
     validate_wss_registry_document,
@@ -2473,4 +2475,171 @@ def test_regex_hardening_rejects_trailing_newline_in_juno_wss_conformance() -> N
         )
         assert "match" not in methods, (
             f"FAIL_CLOSED: uso legado {name}.match() proibido em {harness_path} (use .fullmatch())"
+        )
+
+
+def test_strict_json_rejects_duplicate_keys_nfc_collisions_and_non_finite_constants(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor fail-closed (AACA/F0.1): rejeita chaves duplicadas, colisão Unicode NFC e NaN/Infinity."""
+    # 1. Helper loads_strict_json_object: aceita objeto válido e rejeita duplicatas, NFC, NaN/Infinity e raiz inválida.
+    assert loads_strict_json_object(
+        '{"ok": true, "valor": 1}',
+        invariant_id="WSS-INT-I01",
+        error_code="ERR_TEST_STRICT_JSON",
+    ) == {"ok": True, "valor": 1}
+
+    invalid_helper_payloads = (
+        '{"chave": 1, "chave": 2}',
+        '{"revis\u00e3o": 1, "revisa\u0303o": 2}',
+        '{"valor": NaN}',
+        '{"valor": Infinity}',
+        '{"valor": -Infinity}',
+        '["nao_eh_objeto"]',
+        '{"incompleto": ',
+    )
+    for raw_payload in invalid_helper_payloads:
+        with pytest.raises(LayerCRejectionError) as exc_helper:
+            loads_strict_json_object(
+                raw_payload,
+                invariant_id="WSS-INT-I01",
+                error_code="ERR_TEST_STRICT_JSON",
+            )
+        assert exc_helper.value.invariant_id == "WSS-INT-I01"
+        assert exc_helper.value.error_code == "ERR_TEST_STRICT_JSON"
+
+    # 2. load_canonical_aos_cp_vectors(vectors_path=...): rejeita chaves duplicadas, colisão NFC e NaN/Infinity.
+    valid_vectors_prefix = '{"external_aad_reconciliation": {"canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1"}, '
+    vector_negative_cases = (
+        ("dup_key", valid_vectors_prefix + '"dup": 1, "dup": 2}'),
+        ("nfc_collision", valid_vectors_prefix + '"revis\u00e3o": 1, "revisa\u0303o": 2}'),
+        ("nan_value", valid_vectors_prefix + '"metric": NaN}'),
+        ("pos_infinity", valid_vectors_prefix + '"metric": Infinity}'),
+        ("neg_infinity", valid_vectors_prefix + '"metric": -Infinity}'),
+    )
+    for case_name, raw_json in vector_negative_cases:
+        vectors_file = tmp_path / f"vectors_{case_name}.json"
+        vectors_file.write_text(raw_json, encoding="utf-8")
+        with pytest.raises(LayerCRejectionError) as exc_vec:
+            load_canonical_aos_cp_vectors(vectors_path=vectors_file)
+        assert exc_vec.value.invariant_id == "WSS-INT-I01"
+        assert exc_vec.value.error_code == "ERR_AOS_VECTORS_INVALID_JSON"
+
+    # 3. run_self_test(registry_path=...): rejeita chaves duplicadas, colisão NFC e NaN/Infinity.
+    canonical_registry_text = (REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH).read_text(
+        encoding="utf-8"
+    )
+    closing_brace_idx = canonical_registry_text.rfind("}")
+    assert closing_brace_idx > 0
+    registry_prefix = canonical_registry_text[:closing_brace_idx].rstrip()
+
+    registry_negative_cases = (
+        (
+            "dup_key",
+            canonical_registry_text.replace(
+                '"registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",',
+                '"registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",',
+                1,
+            ),
+        ),
+        (
+            "nfc_collision",
+            registry_prefix + ',\n  "revis\u00e3o": 1,\n  "revisa\u0303o": 2\n}\n',
+        ),
+        (
+            "nan_value",
+            registry_prefix + ',\n  "metric": NaN\n}\n',
+        ),
+        (
+            "pos_infinity",
+            registry_prefix + ',\n  "metric": Infinity\n}\n',
+        ),
+        (
+            "neg_infinity",
+            registry_prefix + ',\n  "metric": -Infinity\n}\n',
+        ),
+    )
+    for case_name, raw_json in registry_negative_cases:
+        registry_file = tmp_path / f"registry_{case_name}.json"
+        registry_file.write_text(raw_json, encoding="utf-8")
+        with pytest.raises(LayerCRejectionError) as exc_reg:
+            run_self_test(registry_path=registry_file)
+        assert exc_reg.value.invariant_id == "WSS-I07"
+        assert exc_reg.value.error_code == "ERR_WSS_REGISTRY_INVALID_JSON"
+
+
+def test_ast_guard_forbids_bare_json_loads_and_json_dumps_without_allow_nan_false() -> None:
+    """Guarda AST fail-closed: proíbe json.loads nu e json.dumps sem allow_nan=False em tools/juno_wss_conformance.py."""
+    harness_path = REPO_ROOT / "tools/juno_wss_conformance.py"
+    tree = ast.parse(harness_path.read_text(encoding="utf-8"), filename=str(harness_path))
+
+    # Proíbe `from json import ...` para impedir contorno da auditoria AST.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "json":
+            pytest.fail(
+                f"FAIL_CLOSED: import direto `from json import ...` proibido em {harness_path}:{node.lineno}."
+            )
+
+    loads_calls: list[tuple[str | None, int, dict[str, ast.expr]]] = []
+    dumps_calls: list[tuple[str | None, int, dict[str, ast.expr]]] = []
+
+    class _JsonCallVisitor(ast.NodeVisitor):
+        def __init__(self) -> None:
+            self._func_stack: list[str] = []
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self._func_stack.append(node.name)
+            self.generic_visit(node)
+            self._func_stack.pop()
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            self._func_stack.append(node.name)
+            self.generic_visit(node)
+            self._func_stack.pop()
+
+        def visit_Call(self, node: ast.Call) -> None:
+            if (
+                isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "json"
+            ):
+                enclosing = self._func_stack[-1] if self._func_stack else None
+                kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
+                if node.func.attr == "loads":
+                    loads_calls.append((enclosing, node.lineno, kw_map))
+                elif node.func.attr == "dumps":
+                    dumps_calls.append((enclosing, node.lineno, kw_map))
+            self.generic_visit(node)
+
+    _JsonCallVisitor().visit(tree)
+
+    assert len(loads_calls) == 1, (
+        f"FAIL_CLOSED: esperado exatamente 1 uso interno de json.loads (dentro de "
+        f"loads_strict_json_object), encontrado {len(loads_calls)}: "
+        f"{[(fn, ln) for fn, ln, _ in loads_calls]}"
+    )
+    enclosing_fn, lineno, loads_kwargs = loads_calls[0]
+    assert enclosing_fn == "loads_strict_json_object", (
+        f"FAIL_CLOSED: json.loads proibido fora de loads_strict_json_object "
+        f"(encontrado em {enclosing_fn!r} linha {lineno})."
+    )
+    for required_kw in ("object_pairs_hook", "parse_constant"):
+        assert required_kw in loads_kwargs, (
+            f"FAIL_CLOSED: json.loads na linha {lineno} deve declarar {required_kw}=... explicitamente."
+        )
+        kw_val = loads_kwargs[required_kw]
+        assert not (isinstance(kw_val, ast.Constant) and kw_val.value is None), (
+            f"FAIL_CLOSED: json.loads na linha {lineno} não pode definir {required_kw}=None."
+        )
+
+    assert len(dumps_calls) >= 7, (
+        f"FAIL_CLOSED: esperado ao menos 7 chamadas json.dumps auditadas, encontrado {len(dumps_calls)}."
+    )
+    for dumps_fn, dumps_lineno, dumps_kwargs in dumps_calls:
+        assert "allow_nan" in dumps_kwargs, (
+            f"FAIL_CLOSED: json.dumps em {dumps_fn!r} linha {dumps_lineno} deve passar allow_nan=False."
+        )
+        allow_nan_val = dumps_kwargs["allow_nan"]
+        assert isinstance(allow_nan_val, ast.Constant) and allow_nan_val.value is False, (
+            f"FAIL_CLOSED: json.dumps em {dumps_fn!r} linha {dumps_lineno} deve passar allow_nan=False literal."
         )

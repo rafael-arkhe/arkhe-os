@@ -128,6 +128,7 @@
   },
   "deployment_governance": {
     "deployment_guide_ref": "ARKHE-BIOMEDICAL-SCHEMA-DEPLOYMENT-GUIDE-v0.1",
+    "registry_manifest_ref": "docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json",
     "invariants": [
       "DEP-I01",
       "DEP-I02",
@@ -139,14 +140,14 @@
       "DEP-I08"
     ],
     "invariant_definitions": {
-      "DEP-I01": "Fixar $schema em JSON Schema Draft 2020-12 e manter $id versionado e imutável; qualquer mudança em enum, required, condicionais ou $defs exige novo artefato versionado.",
-      "DEP-I02": "Resolver $ref estritamente contra schemas locais ou registrados fixados por versão, proibindo busca remota mutável silenciosa (SCHEMA_RESOLUTION_FAILED).",
-      "DEP-I03": "Impor separação sequencial das 4 camadas de enforcement (L1 estrutural -> L2 política/DNP-01..DNP-12 -> L3 validador semântico externo -> L4 integridade criptográfica e proveniência), bloqueando etapas subsequentes sob STRUCTURAL_REJECTED.",
-      "DEP-I04": "Validar paridade estrutural cruzada entre Python jsonschema (Draft202012Validator + check_schema) e JS/TS Ajv 8 (Ajv2020), cobrindo explicitamente unevaluatedProperties, $ref, if/then, contains e formats (G3).",
-      "DEP-I05": "Separar validação de formato de hash (^sha256:[0-9a-f]{64}$) de correspondência criptográfica (DIGEST_MATCH / INTEGRITY_VERIFIED), exigindo recálculo determinístico sobre bytes canonicalizados sob o perfil biomédico congelado antes da verificação de assinaturas.",
-      "DEP-I06": "Validar timestamps UTC com parser calendárico gregoriano estrito (EX-I03 / DEP-T08), rejeitando datas impossíveis como 2026-02-31 sem depender apenas de regex e preservando strings brutas.",
-      "DEP-I07": "Manter governança imutável por versão (schema.json, manifest.json e approval.json) sem reivindicar autoridade clínica em manifestos e sem herança automática de evidência entre versões de COU.",
-      "DEP-I08": "Preservar travas epistêmicas e de autorização fail-closed (IMPLEMENTATION=NOT_AUTHORIZED, DEPLOYMENT=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED, CLINICAL_VALIDATION=NOT_ESTABLISHED, REAL_PARTICIPANT_DATA=NOT_ACQUIRED) até aprovação humana explícita no portão G7, sem equiparar STRUCTURAL_VALID ou SCOPED_VALIDATION_RESULT a CLINICALLY_VALIDATED ou QUALIFIED."
+      "DEP-I01": "Todo schema biomédico fixa \"$schema\": \"https://json-schema.org/draft/2020-12/schema\" e URI $id versionada imutável; qualquer mudança em enum, required, condicionais ou $defs exige novo artefato versionado.",
+      "DEP-I02": "Toda referência $ref deve ser resolvida exclusivamente contra schemas locais/registrados fixados por versão; busca remota silenciosa é proibida.",
+      "DEP-I03": "Manifesto e estado de aprovação consolidam caminhos relativos, $id e hashes sha256: reais verificados contra o disco sem reivindicar autoridade clínica.",
+      "DEP-I04": "Validação estrutural reproduzida em Python jsonschema (Draft202012Validator) e JS/TS Ajv 8 (Ajv2020), cobrindo unevaluatedProperties, $ref, if/then, contains e formats.",
+      "DEP-I05": "Correspondência lexical ^sha256:[0-9a-f]{64}$ jamais equivale a INTEGRITY_VERIFIED; digests devem ser recalculados sobre bytes canonicalizados sob o perfil C14N congelado.",
+      "DEP-I06": "Impor execução sequencial estrita entre L1 (Estrutural), L2 (Policy/DNP), L3 (Semântica Externa) e L4 (Criptográfica/Proveniência), bloqueando camadas seguintes em STRUCTURAL_REJECTED.",
+      "DEP-I07": "Rejeitar datas gregorianas impossíveis (EX-I03) e impor os 3 códigos semânticos normativos de denominadores do Bias Audit (DENOMINATOR_RECONCILIATION_FAILED, DENOMINATOR_DEFINITION_AMBIGUOUS, UNIT_OF_ANALYSIS_UNRESOLVED).",
+      "DEP-I08": "Preservar G7=NOT_AUTHORIZED, DEPLOYMENT=NOT_AUTHORIZED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED e SCHEMA_GENERATION=BLOCKED_PENDING_APPROVAL até aprovação humana explícita."
     },
     "gate_status": {
       "G7": "NOT_AUTHORIZED"

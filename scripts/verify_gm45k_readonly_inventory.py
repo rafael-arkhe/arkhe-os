@@ -28,7 +28,6 @@ import copy
 import json
 import re
 import sys
-import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,6 +143,7 @@ REGULATORY_EVIDENCE_REQUIRED_KEYS: frozenset[str] = frozenset(
 )
 
 SHELL_CHAINING_RE = re.compile(r"(?:;|&&|\|\||\||`|\$\(|>|<|\n|\r)")
+NON_PRINTABLE_ASCII_RE = re.compile(r"[^\x20-\x7e]")
 
 FORBIDDEN_COMMAND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
@@ -228,11 +228,11 @@ class InventoryValidationReport:
         }
 
 
-def _reject_non_finite_json_constant(token: str) -> Any:
+def _reject_non_finite_constant(token: str) -> Any:
     raise ValueError(f"constante numérica não finita proibida em JSON: {token!r}")
 
 
-def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
@@ -245,28 +245,13 @@ def _loads_strict_json(raw: str) -> Any:
     """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
     return json.loads(
         raw,
-        object_pairs_hook=_reject_duplicate_json_keys,
-        parse_constant=_reject_non_finite_json_constant,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_non_finite_constant,
     )
 
 
-def _has_forbidden_command_chars(command: str) -> bool:
-    """Rejeita caracteres de controle ASCII (\\x00-\\x1f, \\x7f) e qualquer espaço Unicode não-ASCII."""
-    for ch in command:
-        code = ord(ch)
-        if code < 0x20 or code == 0x7F:
-            return True
-        if ch != " " and (
-            ch.isspace()
-            or ch in {"\u200b", "\u200c", "\u200d", "\ufeff"}
-            or unicodedata.category(ch) in {"Cc", "Cf", "Zl", "Zp", "Zs"}
-        ):
-            return True
-    return False
-
-
 def _normalize_command(command: str) -> str:
-    return " ".join(token for token in command.split(" ") if token)
+    return " ".join(part for part in command.split(" ") if part)
 
 
 def _is_non_empty_str(value: Any) -> bool:
@@ -390,10 +375,10 @@ def _validate_commands_executed(commands: Any, errors: list[str]) -> tuple[str, 
             )
             continue
 
-        if _has_forbidden_command_chars(raw_cmd):
+        if NON_PRINTABLE_ASCII_RE.search(raw_cmd):
             errors.append(
-                f"FAIL_CLOSED: GM-I04: caractere de controle ASCII ou espaço Unicode não-ASCII "
-                f"proibido em commands_executed[{idx}]: {raw_cmd!r}"
+                f"FAIL_CLOSED: GM-I04: caractere de controle ou Unicode não-ASCII proibido em "
+                f"commands_executed[{idx}]: {raw_cmd!r}"
             )
             continue
 
@@ -865,7 +850,7 @@ def validate_gm45k_readonly_inventory_file(
             contract_id=EXPECTED_CONTRACT_ID,
             schema_version=EXPECTED_SCHEMA_VERSION,
             phase1_generic_contracts_lock=EXPECTED_PHASE1_LOCK,
-            errors=(f"FAIL_CLOSED: JSON malformado em {bundle_path}: {exc}",),
+            errors=(f"FAIL_CLOSED: JSON malformado ou inválido em {bundle_path}: {exc}",),
             gm_close_status=_compute_gm_close_status(
                 payload={},
                 normalized_commands=(),

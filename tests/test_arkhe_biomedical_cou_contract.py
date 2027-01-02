@@ -36,6 +36,9 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
 POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
+REGISTRY_MANIFEST_REL_PATH = Path(
+    "docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json"
+)
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 
@@ -607,13 +610,19 @@ def validate_biomedical_cou_contract(repo_root: Path) -> None:
     """Valida o contrato ARKHE-BIOMEDICAL-COU-001 (v0.2, 4 camadas) em modo fail-closed."""
     schema_path = repo_root / SCHEMA_REL_PATH
     policy_path = repo_root / POLICY_REL_PATH
+    manifest_path = repo_root / REGISTRY_MANIFEST_REL_PATH
     if not schema_path.is_file():
         raise ValueError(f"FAIL_CLOSED: schema ausente: {SCHEMA_REL_PATH.as_posix()}")
     if not policy_path.is_file():
         raise ValueError(f"FAIL_CLOSED: política da Camada 2 ausente: {POLICY_REL_PATH.as_posix()}")
+    if not manifest_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: manifesto de registro ausente: {REGISTRY_MANIFEST_REL_PATH.as_posix()}"
+        )
 
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     policy = json.loads(policy_path.read_text(encoding="utf-8"))
+    registry_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     errors: list[str] = []
 
     if schema.get("$schema") != EXPECTED_DRAFT:
@@ -685,6 +694,11 @@ def validate_biomedical_cou_contract(repo_root: Path) -> None:
                 "deployment_governance.deployment_guide_ref divergente de "
                 f"{EXPECTED_DEPLOYMENT_GUIDE_REF}"
             )
+        if dep_gov.get("registry_manifest_ref") != REGISTRY_MANIFEST_REL_PATH.as_posix():
+            errors.append(
+                "deployment_governance.registry_manifest_ref divergente de "
+                f"{REGISTRY_MANIFEST_REL_PATH.as_posix()}"
+            )
         if tuple(dep_gov.get("invariants", [])) != EXPECTED_DEP_INVARIANTS:
             errors.append(
                 "deployment_governance.invariants deve declarar exatamente DEP-I01..DEP-I08"
@@ -698,11 +712,21 @@ def validate_biomedical_cou_contract(repo_root: Path) -> None:
                     "deployment_governance.invariant_definitions deve cobrir exatamente "
                     "DEP-I01..DEP-I08"
                 )
+            manifest_dep_map = {
+                item.get("id"): item.get("description")
+                for item in registry_manifest.get("invariants", [])
+                if isinstance(item, dict) and isinstance(item.get("id"), str)
+            }
             for inv in EXPECTED_DEP_INVARIANTS:
                 desc = dep_defs.get(inv)
                 if not isinstance(desc, str) or not desc.strip():
                     errors.append(
                         f"deployment_governance.invariant_definitions[{inv!r}] ausente ou vazio"
+                    )
+                elif desc != manifest_dep_map.get(inv):
+                    errors.append(
+                        f"paridade DEP violada em {inv}: definição em EVIDENCE-POLICY-v0.2.json "
+                        "diverge do SSOT em SCHEMA-REGISTRY-MANIFEST-v0.1.json"
                     )
         if dep_gov.get("gate_status", {}).get("G7") != EXPECTED_DEPLOYMENT_G7_STATE:
             errors.append("deployment_governance.gate_status.G7 deve ser NOT_AUTHORIZED")
@@ -797,6 +821,7 @@ def test_biomedical_cou_fails_closed_when_schema_epistemic_lock_tampered(
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,
+        REGISTRY_MANIFEST_REL_PATH,
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
     ):
@@ -818,6 +843,7 @@ def test_biomedical_cou_fails_closed_when_sr_coverage_removed(tmp_path: Path) ->
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,
+        REGISTRY_MANIFEST_REL_PATH,
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
     ):
@@ -843,6 +869,7 @@ def test_biomedical_cou_fails_closed_when_closed_object_guard_removed(
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,
+        REGISTRY_MANIFEST_REL_PATH,
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
     ):
@@ -891,6 +918,17 @@ def test_biomedical_cou_fails_closed_when_closed_object_guard_removed(
             ),
             r"authorization_locks\.DEPLOYMENT deve ser NOT_AUTHORIZED",
         ),
+        (
+            "permuted_dep_i03_i06_i07_definitions",
+            lambda p: p["deployment_governance"]["invariant_definitions"].update(
+                {
+                    "DEP-I03": p["deployment_governance"]["invariant_definitions"]["DEP-I06"],
+                    "DEP-I06": p["deployment_governance"]["invariant_definitions"]["DEP-I07"],
+                    "DEP-I07": p["deployment_governance"]["invariant_definitions"]["DEP-I03"],
+                }
+            ),
+            r"paridade DEP violada em DEP-I03",
+        ),
     ],
 )
 def test_biomedical_cou_fails_closed_when_policy_deployment_governance_tampered(
@@ -903,6 +941,7 @@ def test_biomedical_cou_fails_closed_when_policy_deployment_governance_tampered(
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,
+        REGISTRY_MANIFEST_REL_PATH,
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
     ):

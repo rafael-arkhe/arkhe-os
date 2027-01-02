@@ -127,6 +127,11 @@ NEW_EXTRAPOLATION_RISK_CLASSES: tuple[tuple[str, str, str], ...] = (
         "H3_LAB_PROTOTYPE",
     ),
     ("SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL", "H01", "H3_LAB_PROTOTYPE"),
+    (
+        "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+        "H01",
+        "H2_COMPUTATIONAL_SIMULATION",
+    ),
 )
 
 
@@ -260,7 +265,11 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
                 )
             if (
                 ev_cls
-                in {"SIMULATOR_DSE_AIG", "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL", "AGORA_2026"}
+                in {
+                    "SIMULATOR_DSE_AIG",
+                    "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
+                    "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+                }
                 and target_state == "H3_LAB_PROTOTYPE"
             ):
                 errors.append(
@@ -437,6 +446,7 @@ def _make_valid_record(domain_id: str = "H01") -> dict[str, Any]:
             "nextgen_battery_full_cell_calorimetry_and_abuse_safety_verified": True,
             "sic_gan_igbt_800vdc_hipot_switching_and_htrb_verified": True,
             "space_radhard_tid_see_and_tvac_cycling_verified": True,
+            "rtl_synthesis_timing_and_post_silicon_metrology_verified": True,
         },
         "artifact_digest": "sha256:" + "a" * 64,
         "recorded_at_utc": "2026-02-01T12:00:00Z",
@@ -692,6 +702,7 @@ def test_extrapolation_risk_classes_rejected_for_h4_to_h6_promotion(
         ("H01", "data_accepted_proves_model_validated", True),
         ("H01", "packaging_thermal_cycling_warpage_and_interconnect_reliability_verified", False),
         ("H01", "space_radhard_tid_see_and_tvac_cycling_verified", False),
+        ("H01", "rtl_synthesis_timing_and_post_silicon_metrology_verified", False),
         ("H02", "cell_safety_qualification_from_indicative_triage_blocked", False),
         ("H02", "nextgen_battery_full_cell_calorimetry_and_abuse_safety_verified", False),
         ("H03", "full_iv_curve_mpp_pce_verified", False),
@@ -710,6 +721,7 @@ def test_extrapolation_risk_classes_rejected_for_h4_to_h6_promotion(
         ("H04", "mv_cable_splice_field_qualification_verified", False),
         ("H04", "sic_gan_igbt_800vdc_hipot_switching_and_htrb_verified", False),
         ("H04", "space_radhard_tid_see_and_tvac_cycling_verified", False),
+        ("H04", "rtl_synthesis_timing_and_post_silicon_metrology_verified", False),
         ("H05", "cell_safety_qualification_from_indicative_triage_blocked", False),
         ("H05", "encapsulation_rh_oxidation_thermal_logged", False),
         ("H05", "packaging_thermal_cycling_warpage_and_interconnect_reliability_verified", False),
@@ -784,7 +796,7 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         ("ZHAO_2025", "H3_LAB_PROTOTYPE"),
         ("MINGOTTI_2025", "H1_THEORETICAL_MODEL"),
         ("SEDLAKOVA_2026", "H3_LAB_PROTOTYPE"),
-        ("AGORA_2026", "H2_COMPUTATIONAL_SIMULATION"),
+        ("AGORA_2026", "H3_LAB_PROTOTYPE"),
         ("SENSORS_2027", "H3_LAB_PROTOTYPE"),
     ]
     for classification, target_state in literature_allowed:
@@ -1199,7 +1211,7 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
     }
     new_literature_specs = (
         ("SEDLAKOVA_2026", "H3_LAB_PROTOTYPE"),
-        ("AGORA_2026", "H2_COMPUTATIONAL_SIMULATION"),
+        ("AGORA_2026", "H3_LAB_PROTOTYPE"),
         ("SENSORS_2027", "H3_LAB_PROTOTYPE"),
     )
     for lit_cls, max_state in new_literature_specs:
@@ -1232,17 +1244,7 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
             f"{lit_cls} deveria ser aceito em {max_state} com h4_plus_eligible=False",
         )
 
-    # AGORA_2026 tem teto H2_COMPUTATIONAL_SIMULATION e não pode promover para H3_LAB_PROTOTYPE.
-    bad_agora_h3 = _make_valid_record("H02")
-    bad_agora_h3["evidence_classification"] = "AGORA_2026"
-    bad_agora_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
-    bad_agora_h3["h4_plus_eligible"] = False
-    _require(
-        bool(_validate_record(schema, bad_agora_h3)),
-        "FAIL_CLOSED: AGORA_2026 não pode promover para H3_LAB_PROTOTYPE",
-    )
-
-    # 3. Os 4 portões setoriais canônicos (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC).
+    # 3. Os 5 portões setoriais canônicos (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC, RTL/Post-Silicon).
     sectoral_specs = (
         (
             "SG01_ADVANCED_PACKAGING_QUALIFICATION",
@@ -1271,6 +1273,13 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
             "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
             ("H01", "H04", "H05"),
             "space_radhard_tid_see_and_tvac_cycling_verified",
+        ),
+        (
+            "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+            "RTL/Post-Silicon",
+            "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+            ("H01", "H04"),
+            "rtl_synthesis_timing_and_post_silicon_metrology_verified",
         ),
     )
 
@@ -1362,4 +1371,164 @@ def test_extrapolation_risk_locks_have_unique_source_and_classification_no_dupli
         _require(
             removed_dup not in enum_classes,
             f"FAIL_CLOSED: entrada redundante {removed_dup} ainda presente em EvidenceClassificationId.enum",
+        )
+
+
+def test_agora_sdr_mcp_reference_and_cap_exact() -> None:
+    """Valida precisão factual de AGORA_2026 (alias AGORA_POPESCU_2027), SEDLAKOVA_2026, SENSORS_2027 e ESP32-S31."""
+    schema = _load_schema()
+    meta = schema["x-arkhe-contract"]
+    lit_by_cls = {
+        item["classification"]: item
+        for item in meta["literature_evidence_locks"]["blocked_for_h4_h6"]
+    }
+
+    agora = lit_by_cls["AGORA_2026"]
+    agora_desc = agora["description"]
+    _require(
+        "AGORA_POPESCU_2027" in agora.get("aliases", []),
+        "AGORA_2026 deve declarar alias explícito AGORA_POPESCU_2027",
+    )
+    _require(
+        "modelagem sistêmica" not in agora_desc.lower(),
+        "AGORA_2026 não pode conter a descrição incorreta 'modelagem sistêmica'",
+    )
+    for token in (
+        "Popescu & Stanescu",
+        "Sensors 2027, 27(1), 43",
+        "doi:10.3390/s0004750511",
+        "HackRF One",
+        "ALLOW_TX=False",
+        "ISO/IEC 17025",
+    ):
+        _require(token in agora_desc, f"Token obrigatório ausente em AGORA_2026: {token!r}")
+    _require(
+        agora["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        "AGORA_2026 deve ter teto H3_LAB_PROTOTYPE",
+    )
+    _require(
+        agora["h4_plus_eligible"] is False,
+        "AGORA_2026 deve manter h4_plus_eligible=False",
+    )
+
+    sedlakova_desc = lit_by_cls["SEDLAKOVA_2026"]["description"]
+    _require(
+        "Bioengineering 2026, 13(11), 1291" in sedlakova_desc,
+        "SEDLAKOVA_2026 deve citar Bioengineering 2026, 13(11), 1291",
+    )
+
+    sensors_2027_desc = lit_by_cls["SENSORS_2027"]["description"]
+    for token in ("DSSAD", "K-City", "art. 42", "AIS", "art. 5"):
+        _require(
+            token in sensors_2027_desc,
+            f"Token obrigatório ausente em SENSORS_2027: {token!r}",
+        )
+
+    esp32_env = meta["bench_devkit_envelopes"]["ESP32_S31_DEVKIT"]
+    _require(esp32_env["hardware_ref"] == "ESP32-S31", "Referência ESP32-S31 ausente")
+    _require(
+        esp32_env["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        "Envelope ESP32-S31 deve ter teto H3_LAB_PROTOTYPE",
+    )
+    _require(
+        esp32_env["h4_plus_eligible"] is False
+        and esp32_env["industrial_qualification_equivalent"] is False,
+        "Envelope ESP32-S31 nunca equivale a qualificação industrial/H4",
+    )
+
+    allowed_h3 = _make_valid_record("H04")
+    allowed_h3["evidence_classification"] = "AGORA_2026"
+    allowed_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
+    allowed_h3["h4_plus_eligible"] = False
+    _require(
+        _validate_record(schema, allowed_h3) == [],
+        "AGORA_2026 deve ser aceito em H3_LAB_PROTOTYPE com h4_plus_eligible=False",
+    )
+
+    for h4_plus_state in H4_PLUS_STATES:
+        for eligible_flag in (True, False):
+            blocked = _make_valid_record("H04")
+            blocked["evidence_classification"] = "AGORA_2026"
+            blocked["target_maturity_state"] = h4_plus_state
+            blocked["h4_plus_eligible"] = eligible_flag
+            _require(
+                bool(_validate_record(schema, blocked)),
+                f"FAIL_CLOSED: AGORA_2026 deve bloquear {h4_plus_state} (h4_plus_eligible={eligible_flag})",
+            )
+
+
+def test_sg05_rtl_verification_post_silicon_gate_fail_closed() -> None:
+    """Valida SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE e a cadeia de não-equivalência RTL -> Post-Silicon -> H4/H6."""
+    schema = _load_schema()
+    meta = schema["x-arkhe-contract"]
+    expected_chain = (
+        "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6"
+    )
+
+    sg05 = meta["sectoral_h4_gates"]["SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE"]
+    _require(
+        sg05["gate_id"] == "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+        "gate_id divergente em SG05",
+    )
+    _require(
+        sg05["extrapolation_risk_class"] == "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+        "extrapolation_risk_class divergente em SG05",
+    )
+    _require(sg05["affected_domains"] == ["H01", "H04"], "affected_domains divergente em SG05")
+    _require(sg05["h4_plus_eligible"] is False, "SG05 deve manter h4_plus_eligible=False")
+    _require(
+        sg05["non_equivalence_chain"] == expected_chain,
+        "Cadeia de não-equivalência RTL/Post-Silicon ausente ou divergente em SG05",
+    )
+
+    risk_by_cls = {
+        item["classification"]: item
+        for item in meta["extrapolation_risk_locks"]["blocked_for_h4_h6"]
+    }
+    sg05_risk = risk_by_cls["RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"]
+    _require(
+        sg05_risk["sectoral_gate_id"] == "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+        "Vínculo sectoral_gate_id ausente para SG05",
+    )
+    _require(
+        sg05_risk["non_equivalence_chain"] == expected_chain,
+        "Cadeia de não-equivalência ausente em extrapolation_risk_locks para SG05",
+    )
+    _require(
+        sg05_risk["max_maturity_state"] == "H2_COMPUTATIONAL_SIMULATION",
+        "Simulação/síntese RTL sem pós-silício deve ter teto H2_COMPUTATIONAL_SIMULATION",
+    )
+
+    for domain_id in ("H01", "H04"):
+        for blocked_state in ("H3_LAB_PROTOTYPE", *H4_PLUS_STATES):
+            for eligible_flag in (True, False):
+                promoted = _make_valid_record(domain_id)
+                promoted["evidence_classification"] = (
+                    "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
+                )
+                promoted["target_maturity_state"] = blocked_state
+                promoted["h4_plus_eligible"] = eligible_flag
+                _require(
+                    bool(_validate_record(schema, promoted)),
+                    f"FAIL_CLOSED: SG05 ({domain_id}) deve rejeitar promoção para {blocked_state}",
+                )
+
+        allowed_h2 = _make_valid_record(domain_id)
+        allowed_h2["evidence_classification"] = (
+            "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
+        )
+        allowed_h2["target_maturity_state"] = "H2_COMPUTATIONAL_SIMULATION"
+        allowed_h2["h4_plus_eligible"] = False
+        _require(
+            _validate_record(schema, allowed_h2) == [],
+            f"SG05 ({domain_id}) deveria aceitar evidência RTL em H2_COMPUTATIONAL_SIMULATION",
+        )
+
+        missing_ctrl = _make_valid_record(domain_id)
+        missing_ctrl["domain_metrology_controls"][
+            "rtl_synthesis_timing_and_post_silicon_metrology_verified"
+        ] = False
+        _require(
+            bool(_validate_record(schema, missing_ctrl)),
+            f"FAIL_CLOSED: {domain_id} deve rejeitar rtl_synthesis_timing_and_post_silicon_metrology_verified=False",
         )

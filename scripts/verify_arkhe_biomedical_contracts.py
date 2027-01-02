@@ -2212,13 +2212,51 @@ def validate_cou_record_4_layers(
             )
         )
 
-    # Camada 3: Semantic Validator (EX-I03, SR-03, SR-04)
+    # Camada 3: Semantic Validator (EX-I03, BR-I03/BR-I11, SR-03, SR-04)
     try:
         _validate_ex_i03_real_calendar_utc(record.get("created_at"))
     except BiomedicalVerifierError as exc:
         violations.append(Violation(exc.code, exc.message))
 
-    for idx, src in enumerate(record.get("data_sources", [])):
+    b3_plus_stages = {"B3", "B4", "B5", "B6"}
+    synthetic_origins = {"SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"}
+    intended_use = record.get("intended_use")
+    maturity_stage = intended_use.get("maturity_stage") if isinstance(intended_use, dict) else None
+    evidence_assessment = record.get("evidence_assessment")
+    achieved_level = (
+        evidence_assessment.get("achieved_evidence_level")
+        if isinstance(evidence_assessment, dict)
+        else None
+    )
+    dnp_inputs = record.get("dnp_derivation_inputs")
+    evidence_origin = dnp_inputs.get("evidence_origin") if isinstance(dnp_inputs, dict) else None
+    data_sources = record.get("data_sources", [])
+    has_synthetic_source = any(
+        isinstance(src, dict)
+        and (src.get("is_synthetic") is True or src.get("source_type") == "SYNTHETIC")
+        for src in data_sources
+    )
+    is_b3_plus = maturity_stage in b3_plus_stages or achieved_level in b3_plus_stages
+    if is_b3_plus and (has_synthetic_source or evidence_origin in synthetic_origins):
+        violations.append(
+            Violation(
+                "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS",
+                "BR-I03/BR-I11: dados sintéticos proibidos em B3..B6 "
+                f"(maturity_stage={maturity_stage!r}, achieved_evidence_level={achieved_level!r}, "
+                f"evidence_origin={evidence_origin!r}, has_synthetic_source={has_synthetic_source})",
+            )
+        )
+    if has_synthetic_source and evidence_origin not in synthetic_origins:
+        violations.append(
+            Violation(
+                "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT",
+                "BR-I03/BR-I11: fonte de dados sintética incompatível com "
+                f"dnp_derivation_inputs.evidence_origin={evidence_origin!r} "
+                "(exigido SYNTHETIC ou MIXED_SYNTHETIC_AND_REAL)",
+            )
+        )
+
+    for idx, src in enumerate(data_sources):
         tx = src.get("transformation", {})
         if tx.get("semantic_loss_status") == "NOT_ASSESSED" and "DNP-12" not in enforced_dnp:
             violations.append(
@@ -2537,6 +2575,16 @@ def run_self_test(
             lambda r: r["intended_use"].__setitem__("maturity_stage", "B3"),
         ),
         (
+            "negative_l1_synthetic_blocked_on_achieved_b6",
+            "L1_STRUCTURAL_REJECTED",
+            lambda r: r["evidence_assessment"].__setitem__("achieved_evidence_level", "B6"),
+        ),
+        (
+            "negative_l3_evidence_origin_data_source_conflict",
+            "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT",
+            lambda r: r["dnp_derivation_inputs"].__setitem__("evidence_origin", "PROSPECTIVE_REAL"),
+        ),
+        (
             "negative_l1_implementation_authorized_rejected",
             "L1_STRUCTURAL_REJECTED",
             lambda r: r["epistemic_guard"].__setitem__("implementation", "AUTHORIZED"),
@@ -2620,6 +2668,23 @@ def run_self_test(
         "rejeitado com L2_MISSING_REQUIRED_DNP"
         if b3_l2_ok
         else f"esperado L2_MISSING_REQUIRED_DNP, obtido {b3_l2_codes}",
+    )
+
+    # Caso negativo B3 com evidence_origin=SYNTHETIC (bloqueado em L1 e L3)
+    mutated_b3_origin = copy.deepcopy(pos_b3)
+    mutated_b3_origin["dnp_derivation_inputs"]["evidence_origin"] = "SYNTHETIC"
+    mutated_b3_origin["does_not_prove"] = sorted(
+        set(mutated_b3_origin["does_not_prove"]) | {"DNP-05"}
+    )
+    b3_origin_errs = validate_cou_record_4_layers(mutated_b3_origin, cou_validator, policy)
+    b3_origin_codes = [e.code for e in b3_origin_errs]
+    b3_origin_ok = "L1_STRUCTURAL_REJECTED" in b3_origin_codes
+    record_case(
+        "negative_l1_synthetic_evidence_origin_blocked_in_b3",
+        b3_origin_ok,
+        "rejeitado com L1_STRUCTURAL_REJECTED"
+        if b3_origin_ok
+        else f"esperado L1_STRUCTURAL_REJECTED, obtido {b3_origin_codes}",
     )
 
     # Casos negativos: adulteração de travas epistêmicas nos documentos pré-gate (PR #838 / #858)

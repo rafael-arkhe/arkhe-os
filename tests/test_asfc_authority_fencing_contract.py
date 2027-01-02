@@ -451,3 +451,43 @@ def test_asfc_rejects_strict_json_f01_violations_fail_closed(
         bool(file_exc.value.code),
         f"load_strict_json_file deve rejeitar {case_name} com AsfcContractError",
     )
+
+
+@pytest.mark.parametrize(
+    ("case_id", "poisoned_json", "expected_code"),
+    [
+        ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}', "JSON_DUPLICATE_KEY"),
+        (
+            "nested_nfc_key_collision",
+            '{"outer": {"caf\u00e9": 1, "cafe\u0301": 2}}',
+            "JSON_DUPLICATE_KEY",
+        ),
+        ("float_overflow_pos", '{"score": 1e309}', "JSON_NON_FINITE"),
+        ("float_overflow_neg", '{"score": -1e309}', "JSON_NON_FINITE"),
+        ("surrogate_in_value", '{"bad": "\\ud800"}', "JSON_UTF8_INVALID"),
+        ("surrogate_in_key", '{"\\ud800": 1}', "JSON_UTF8_INVALID"),
+        ("surrogate_nested_list", '{"items": [{"nested": "\\udfff"}]}', "JSON_UTF8_INVALID"),
+    ],
+)
+def test_asfc_f01_strict_json_rejects_nfc_collision_overflow_and_surrogates(
+    tmp_path: Path,
+    case_id: str,
+    poisoned_json: str,
+    expected_code: str,
+) -> None:
+    """Contrato F0.1: loads_strict_json_object rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    with pytest.raises(asfc_verifier.AsfcContractError) as exc_direct:
+        asfc_verifier.loads_strict_json_object(poisoned_json, f"memory:{case_id}")
+    _require(
+        exc_direct.value.code == expected_code,
+        f"{case_id}: esperado {expected_code!r}, obtido {exc_direct.value.code!r}",
+    )
+
+    poisoned_file = tmp_path / f"{case_id}.json"
+    poisoned_file.write_text(poisoned_json, encoding="utf-8")
+    with pytest.raises(asfc_verifier.AsfcContractError) as exc_file:
+        asfc_verifier.load_strict_json_file(poisoned_file)
+    _require(
+        exc_file.value.code == expected_code,
+        f"{case_id} (arquivo): esperado {expected_code!r}, obtido {exc_file.value.code!r}",
+    )

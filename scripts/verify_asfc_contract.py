@@ -42,9 +42,19 @@ from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import SchemaError
 
 try:
-    from _strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+    from _strict_json_f01 import (
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
 except ModuleNotFoundError:  # pragma: no cover
-    from scripts._strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+    from scripts._strict_json_f01 import (
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
 
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA_REL = Path(
@@ -199,6 +209,12 @@ class AsfcVerificationReport:
         return payload
 
 
+_ASFC_STRICT_JSON_ERROR_CODES: dict[str, str] = {
+    CODE_JSON_NFC_KEY_COLLISION: "JSON_DUPLICATE_KEY",
+    CODE_JSON_UTF8_SURROGATE: "JSON_UTF8_INVALID",
+}
+
+
 def loads_strict_json_object(raw_text: str, source_label: str) -> dict[str, Any]:
     """Decodifica texto JSON como objeto estrito conforme AACA/F0.1 via helper SSOT."""
     if not raw_text.strip():
@@ -206,7 +222,8 @@ def loads_strict_json_object(raw_text: str, source_label: str) -> dict[str, Any]
     try:
         parsed = loads_strict_json_f01(raw_text)
     except StrictJsonF01Error as exc:
-        raise AsfcContractError(exc.code, f"{exc.message} em {source_label}") from exc
+        asfc_code = _ASFC_STRICT_JSON_ERROR_CODES.get(exc.code, exc.code)
+        raise AsfcContractError(asfc_code, f"{exc.message} em {source_label}") from exc
 
     if not isinstance(parsed, dict):
         raise AsfcContractError(

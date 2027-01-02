@@ -97,13 +97,20 @@ def loads_strict_json_f01(raw: str) -> Any:
     if not isinstance(raw, str):
         raise StrictJsonF01Error(CODE_JSON_INVALID, "entrada JSON deve ser str")
     try:
+        raw.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise StrictJsonF01Error(
+            CODE_JSON_UTF8_SURROGATE,
+            f"surrogate UTF-8 proibido detectado em entrada JSON (fail-closed): {exc}",
+        ) from exc
+    try:
         parsed = json.loads(
             raw,
             object_pairs_hook=_reject_duplicate_or_nfc_keys,
             parse_constant=_reject_non_finite_constant,
             parse_float=_parse_finite_float,
         )
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise StrictJsonF01Error(CODE_JSON_INVALID, f"JSON inválido: {exc}") from exc
 
     _reject_utf8_surrogates_iterative(parsed)

@@ -32,9 +32,7 @@ import argparse
 import copy
 import hashlib
 import json
-import math
 import re
-import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +40,21 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import SchemaError
+
+try:
+    from _strict_json_f01 import (
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import (
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
 
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA_REL = Path(
@@ -196,92 +209,22 @@ class AsfcVerificationReport:
         return payload
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """Rejeita chaves duplicadas e colisões Unicode NFC no mesmo objeto JSON em modo fail-closed."""
-    result: dict[str, Any] = {}
-    seen_nfc: dict[str, str] = {}
-    for key, value in pairs:
-        if key in result:
-            raise AsfcContractError(
-                "JSON_DUPLICATE_KEY",
-                f"chave JSON duplicada detectada (fail-closed): {key!r}",
-            )
-        nfc_key = unicodedata.normalize("NFC", key)
-        if nfc_key in seen_nfc:
-            raise AsfcContractError(
-                "JSON_DUPLICATE_KEY",
-                "colisão de chaves JSON após normalização NFC (fail-closed): "
-                f"{seen_nfc[nfc_key]!r} vs {key!r}",
-            )
-        seen_nfc[nfc_key] = key
-        result[key] = value
-    return result
-
-
-def _reject_non_finite_constant(token: str) -> Any:
-    """Rejeita constantes JSON não finitas (`NaN`, `Infinity`, `-Infinity`)."""
-    raise AsfcContractError(
-        "JSON_NON_FINITE",
-        f"constante JSON não finita proibida: {token!r}",
-    )
-
-
-def _parse_finite_json_float(token: str) -> float:
-    """Converte literal float JSON rejeitando overflow não finito (ex.: `1e309`, `-1e309`)."""
-    value = float(token)
-    if not math.isfinite(value):
-        raise AsfcContractError(
-            "JSON_NON_FINITE",
-            f"literal float JSON não finito proibido: {token!r}",
-        )
-    return value
-
-
-def _validate_strict_json_utf8_str(value: str, source_label: str) -> str:
-    """Garante codificação UTF-8 estrita sem surrogates UTF-16 isolados."""
-    try:
-        value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as exc:
-        raise AsfcContractError(
-            "JSON_UTF8_INVALID",
-            f"string JSON contém surrogate UTF-16/UTF-8 inválido em {source_label}: {exc}",
-        ) from exc
-    return value
-
-
-def _validate_strict_json_tree(value: Any, source_label: str) -> Any:
-    """Percorre iterativamente a árvore JSON validando ausência de surrogates UTF-16."""
-    stack: list[Any] = [value]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, str):
-            _validate_strict_json_utf8_str(current, source_label)
-        elif isinstance(current, dict):
-            for key, item in current.items():
-                if isinstance(key, str):
-                    _validate_strict_json_utf8_str(key, source_label)
-                stack.append(item)
-        elif isinstance(current, list):
-            stack.extend(current)
-    return value
+_ASFC_STRICT_JSON_ERROR_CODES: dict[str, str] = {
+    CODE_JSON_NFC_KEY_COLLISION: "JSON_DUPLICATE_KEY",
+    CODE_JSON_UTF8_SURROGATE: "JSON_UTF8_INVALID",
+}
 
 
 def loads_strict_json_object(raw_text: str, source_label: str) -> dict[str, Any]:
-    """Decodifica texto JSON como objeto estrito rejeitando duplicatas/NFC, não finitos e surrogates."""
-    _validate_strict_json_utf8_str(raw_text, source_label)
+    """Decodifica texto JSON como objeto estrito conforme AACA/F0.1 via helper SSOT."""
     if not raw_text.strip():
         raise AsfcContractError("JSON_EMPTY", f"conteúdo JSON vazio em {source_label}")
     try:
-        parsed = json.loads(
-            raw_text,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_non_finite_constant,
-            parse_float=_parse_finite_json_float,
-        )
-    except (json.JSONDecodeError, RecursionError) as exc:
-        raise AsfcContractError("JSON_INVALID", f"JSON inválido em {source_label}: {exc}") from exc
+        parsed = loads_strict_json_f01(raw_text)
+    except StrictJsonF01Error as exc:
+        asfc_code = _ASFC_STRICT_JSON_ERROR_CODES.get(exc.code, exc.code)
+        raise AsfcContractError(asfc_code, f"{exc.message} em {source_label}") from exc
 
-    _validate_strict_json_tree(parsed, source_label)
     if not isinstance(parsed, dict):
         raise AsfcContractError(
             "JSON_ROOT_NOT_OBJECT",

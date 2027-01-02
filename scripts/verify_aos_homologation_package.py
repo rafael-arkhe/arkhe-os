@@ -785,13 +785,13 @@ def verify_homologation_report(
             )
         )
 
-    # 2. Identificador e digest canônico do envelope (sem caracteres de controle).
+    # 2. Identificador de relatório e digest canônico do envelope (sem caracteres de controle).
     report_id = report.get("report_id")
     if not _is_non_empty_str(report_id):
         violations.append(
             Violation(
                 "SCHEMA_VALIDATION_FAILED",
-                "report_id deve ser string não vazia sem caracteres de controle",
+                "report_id deve ser string não vazia em linha única sem caracteres de controle",
             )
         )
 
@@ -800,7 +800,7 @@ def verify_homologation_report(
         violations.append(
             Violation(
                 "MISSING_EVIDENCE_SHA256",
-                r"report_digest deve obedecer ao formato canônico \Asha256:[0-9a-f]{64}\Z",
+                r"report_digest deve obedecer ao formato canônico \Asha256:[0-9a-f]{64}\Z sem caracteres de controle",
             )
         )
 
@@ -823,27 +823,27 @@ def verify_homologation_report(
             )
         exec_id = indep.get("executor_identity")
         verifier_id = indep.get("verifier_identity")
-        if isinstance(exec_id, str) and _contains_control_chars(exec_id):
+        if not _is_non_empty_str(exec_id):
             violations.append(
                 Violation(
                     "SCHEMA_VALIDATION_FAILED",
-                    "independent_verification.executor_identity não pode conter caracteres de "
-                    "controle",
+                    "independent_verification.executor_identity deve ser string não vazia "
+                    "em linha única sem caracteres de controle",
                 )
             )
-        if isinstance(verifier_id, str) and _contains_control_chars(verifier_id):
+        if not _is_non_empty_str(verifier_id):
             violations.append(
                 Violation(
                     "SCHEMA_VALIDATION_FAILED",
-                    "independent_verification.verifier_identity não pode conter caracteres de "
-                    "controle",
+                    "independent_verification.verifier_identity deve ser string não vazia "
+                    "em linha única sem caracteres de controle",
                 )
             )
         if (
             isinstance(exec_id, str)
-            and exec_id.strip()
+            and bool(exec_id.strip())
             and isinstance(verifier_id, str)
-            and verifier_id.strip()
+            and bool(verifier_id.strip())
         ):
             if exec_id.strip().casefold() == verifier_id.strip().casefold():
                 violations.append(
@@ -1518,6 +1518,19 @@ def _make_self_test_cases() -> tuple[
     def _forbidden_substrate(doc: dict[str, Any]) -> None:
         doc["substrate"] = "Kernel Arkhe"
 
+    def _report_id_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["report_id"] = doc["report_id"] + "\n"
+
+    def _executor_identity_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["independent_verification"]["executor_identity"] = (
+            doc["independent_verification"]["executor_identity"] + "\n"
+        )
+
+    def _verifier_identity_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["independent_verification"]["verifier_identity"] = (
+            doc["independent_verification"]["verifier_identity"] + "\n"
+        )
+
     def _pqc_ed25519_pre_cutoff(doc: dict[str, Any]) -> None:
         doc["pqc_policy_compliance"]["signature_profile"] = "ED25519"
         doc["pqc_policy_compliance"]["evaluated_date"] = pqc_policy.ED25519_DEPRECATED_UNTIL
@@ -1548,16 +1561,6 @@ def _make_self_test_cases() -> tuple[
 
     def _trailing_nl_report_digest(doc: dict[str, Any]) -> None:
         doc["report_digest"] = f"{doc['report_digest']}\n"
-
-    def _trailing_nl_executor_identity(doc: dict[str, Any]) -> None:
-        doc["independent_verification"]["executor_identity"] = (
-            f"{doc['independent_verification']['executor_identity']}\n"
-        )
-
-    def _trailing_nl_verifier_identity(doc: dict[str, Any]) -> None:
-        doc["independent_verification"]["verifier_identity"] = (
-            f"{doc['independent_verification']['verifier_identity']}\n"
-        )
 
     return (
         ("positive_draft_report", False, True, None, _noop),
@@ -1707,18 +1710,25 @@ def _make_self_test_cases() -> tuple[
             _trailing_nl_report_digest,
         ),
         (
-            "negative_trailing_newline_executor_identity",
+            "negative_report_id_trailing_newline",
             True,
             False,
             "SCHEMA_VALIDATION_FAILED",
-            _trailing_nl_executor_identity,
+            _report_id_trailing_newline,
         ),
         (
-            "negative_trailing_newline_verifier_identity",
+            "negative_executor_identity_trailing_newline",
             True,
             False,
             "SCHEMA_VALIDATION_FAILED",
-            _trailing_nl_verifier_identity,
+            _executor_identity_trailing_newline,
+        ),
+        (
+            "negative_verifier_identity_trailing_newline",
+            True,
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _verifier_identity_trailing_newline,
         ),
     )
 

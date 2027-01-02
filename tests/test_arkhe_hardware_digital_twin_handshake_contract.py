@@ -113,6 +113,40 @@ def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
         return None
 
 
+def _ecma_pattern_to_python(pattern: str) -> str:
+    """Converte âncora `$` não escapada fora de `[...]` em `\\Z` (paridade ECMA-262)."""
+    out: list[str] = []
+    in_char_class = False
+    char_class_pos = 0
+    escaped = False
+    for ch in pattern:
+        if escaped:
+            out.append(ch)
+            escaped = False
+            if in_char_class:
+                char_class_pos += 1
+        elif ch == "\\":
+            out.append(ch)
+            escaped = True
+        elif in_char_class:
+            out.append(ch)
+            if ch == "]" and char_class_pos > 0:
+                in_char_class = False
+            elif ch == "^" and char_class_pos == 0:
+                pass
+            else:
+                char_class_pos += 1
+        elif ch == "[":
+            in_char_class = True
+            char_class_pos = 0
+            out.append(ch)
+        elif ch == "$":
+            out.append(r"\Z")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def evaluate_schema(
     instance: Any,
     subschema: dict[str, Any],
@@ -170,7 +204,10 @@ def evaluate_schema(
             errors.append(f"{path}: comprimento menor que minLength={subschema['minLength']}")
         if "maxLength" in subschema and len(instance) > subschema["maxLength"]:
             errors.append(f"{path}: comprimento maior que maxLength={subschema['maxLength']}")
-        if "pattern" in subschema and re.search(subschema["pattern"], instance) is None:
+        if (
+            "pattern" in subschema
+            and re.search(_ecma_pattern_to_python(subschema["pattern"]), instance) is None
+        ):
             errors.append(f"{path}: string não satisfaz pattern {subschema['pattern']!r}")
         if subschema.get("format") == "date-time" and _parse_strict_rfc3339_utc(instance) is None:
             errors.append(f"{path}: timestamp RFC 3339 UTC inválido: {instance!r}")

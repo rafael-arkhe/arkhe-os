@@ -33,7 +33,7 @@ import verify_arkhe_hardware_contracts as verifier  # noqa: E402
 SCRIPT_PATH = REPO_ROOT / "scripts/verify_arkhe_hardware_contracts.py"
 TEST_PATH = Path(__file__).resolve()
 WORKFLOW_PATH = REPO_ROOT / ".github/workflows/contracts-guard.yml"
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 
 
 def _run_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
@@ -81,7 +81,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertEqual(payload["contracts_verified"], 18)
         self.assertEqual(payload["normative_locks_verified"], 16)
         self.assertEqual(payload["violations"], [])
-        self.assertRegex(payload["report_digest"], SHA256_PREFIXED_RE)
+        self.assertIsNotNone(SHA256_PREFIXED_RE.fullmatch(payload["report_digest"]))
 
         reconciliations = payload["phase0_lock_reconciliation"]
         self.assertEqual(len(reconciliations), 17)
@@ -333,6 +333,16 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             phys_decision.freeze_gate.status, verifier.FreezeGateStatus.STANDBY_NOT_AUTHORIZED
         )
         self.assertEqual(phys_decision.violation_codes, ())
+
+    def test_trailing_newline_rejected_in_evidence_and_verifier_regexes(self) -> None:
+        valid_digest = "sha256:" + ("a" * 64)
+        trailing_nl_digest = valid_digest + "\n"
+        self.assertIsNotNone(SHA256_PREFIXED_RE.fullmatch(valid_digest))
+        self.assertRegex(valid_digest, SHA256_PREFIXED_RE)
+        self.assertIsNone(SHA256_PREFIXED_RE.fullmatch(trailing_nl_digest))
+        self.assertIsNone(SHA256_PREFIXED_RE.match(trailing_nl_digest))
+        self.assertIsNone(SHA256_PREFIXED_RE.match(valid_digest + "\r\n"))
+        self.assertNotRegex(trailing_nl_digest, SHA256_PREFIXED_RE)
 
 
 if __name__ == "__main__":

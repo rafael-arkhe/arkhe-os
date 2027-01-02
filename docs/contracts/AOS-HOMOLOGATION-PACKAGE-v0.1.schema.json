@@ -267,7 +267,7 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^[^\\r\\n\\x00]*\\S[^\\r\\n\\x00]*$",
-      "description": "Identificador único e auditável do relatório de homologação; caracteres de controle (\\n, \\r, \\x00) são estritamente proibidos."
+      "description": "Identificador único e auditável do relatório de homologação em linha única; caracteres de controle (\\n, \\r, \\x00, inclusive \\n final) são rejeitados fail-closed."
     },
     "package_status": {
       "type": "object",
@@ -355,13 +355,13 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\r\\n\\x00]*\\S[^\\r\\n\\x00]*$",
-          "description": "Identidade do executor que produziu os artefatos submetidos à homologação; caracteres de controle (\\n, \\r, \\x00) são estritamente proibidos."
+          "description": "Identidade em linha única do executor que produziu os artefatos submetidos à homologação; caracteres de controle (\\n, \\r, \\x00, inclusive \\n final) são rejeitados fail-closed."
         },
         "verifier_identity": {
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\r\\n\\x00]*\\S[^\\r\\n\\x00]*$",
-          "description": "Identidade do verificador independente do Gate G12 (deve diferir de executor_identity); caracteres de controle (\\n, \\r, \\x00) são estritamente proibidos."
+          "description": "Identidade em linha única do verificador independente do Gate G12 (deve diferir de executor_identity); caracteres de controle (\\n, \\r, \\x00, inclusive \\n final) são rejeitados fail-closed."
         },
         "self_attestation_allowed": {
           "type": "boolean",

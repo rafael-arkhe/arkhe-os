@@ -715,6 +715,47 @@ class TestAgiGoF0Check(unittest.TestCase):
                 break
         matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
 
+    @staticmethod
+    def _mutate_b02_missing_and_extra_required_artifact(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        for entry in matrix_doc["blockers"]:
+            if entry.get("id") == "AGI-GO-B02":
+                entry["required_artifacts"] = [
+                    item
+                    for item in entry["required_artifacts"]
+                    if item != "docs/contracts/AOS-AUTH-001.schema.json"
+                ]
+                entry["required_artifacts"].append("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
+                break
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_b06_phase_gate_f0(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        for entry in matrix_doc["blockers"]:
+            if entry.get("id") == "AGI-GO-B06":
+                entry["phase_gate"] = "F0"
+                break
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_invariant_threat_broken_traceability(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        matrix_doc["invariants"][0]["threat_ids"] = []
+        matrix_doc["threats"][0]["expected_evidence_artifact"] = ""
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_aaca_correspondence_table_drift(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        mapping = schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]
+        mapping["correspondence_table"]["SPECIFIED"] = ["HOMOLOGATED"]
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
     def test_check_agi_go_f0_negative_rejects_b06_closed(self) -> None:
         proc, payload, codes = self._run_mutated_agi_go_f0_cli(self._mutate_b06_closed)
         self.assertEqual(proc.returncode, 1)
@@ -793,6 +834,26 @@ class TestAgiGoF0Check(unittest.TestCase):
                 "b01_evidence_status_verified_independently",
                 self._mutate_b01_evidence_status_verified_independently,
                 {"AGI_GO_F0_BLOCKER_PREMATURE_PROMOTION"},
+            ),
+            (
+                "b02_missing_and_extra_required_artifact",
+                self._mutate_b02_missing_and_extra_required_artifact,
+                {"AGI_GO_F0_ARTIFACT_MISSING", "AGI_GO_F0_BLOCKER_INVENTORY_MISMATCH"},
+            ),
+            (
+                "b06_phase_gate_f0",
+                self._mutate_b06_phase_gate_f0,
+                {"AGI_GO_F0_BLOCKER_INVENTORY_MISMATCH"},
+            ),
+            (
+                "invariant_threat_broken_traceability",
+                self._mutate_invariant_threat_broken_traceability,
+                {"AGI_GO_F0_MATRIX_SEMANTIC_INTEGRITY_VIOLATION"},
+            ),
+            (
+                "aaca_correspondence_table_drift",
+                self._mutate_aaca_correspondence_table_drift,
+                {"AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION"},
             ),
         )
         for case_name, mutator, expected_codes in cases:
@@ -1358,6 +1419,56 @@ def test_homologation_verifier_rejects_trailing_newline_and_control_chars_fail_c
             expected_code in codes,
             f"{label} com {suffix!r}: esperado {expected_code!r}, obtido {codes!r}",
         )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\r\n"])
+@pytest.mark.parametrize(
+    "target_field",
+    ["report_id", "executor_identity", "verifier_identity"],
+)
+def test_rejects_trailing_newline_and_cr_in_homologation_identifiers_under_python_o(
+    tmp_path: Path,
+    target_field: str,
+    suffix: str,
+) -> None:
+    """Teste consumidor fail-closed (imune a python3 -O): rejeita \\n/\\r em report_id e identidades G12."""
+    schema, schema_sha = _load_canonical_schema()
+    envelope = verifier.build_self_test_report_fixture(verified=True)
+    if target_field == "report_id":
+        envelope["report_id"] = envelope["report_id"] + suffix
+    else:
+        envelope["independent_verification"][target_field] = (
+            envelope["independent_verification"][target_field] + suffix
+        )
+
+    report = verifier.verify_homologation_report(
+        schema,
+        envelope,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    _require(
+        report.passed is False and report.status == "REJECTED_FAIL_CLOSED",
+        f"{target_field} com {suffix!r} foi aceito indevidamente: {report!r}",
+    )
+    _require(
+        "SCHEMA_VALIDATION_FAILED" in _violation_codes(report),
+        f"código SCHEMA_VALIDATION_FAILED ausente para {target_field} com {suffix!r}: "
+        f"{_violation_codes(report)!r}",
+    )
+
+    bad_path = tmp_path / f"hom_{target_field}_{len(suffix)}.json"
+    bad_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+    proc = _run_cli_optimized("--report", str(bad_path), "--json")
+    _require(
+        proc.returncode == 1,
+        f"CLI sob python3 -O aceitou {target_field} com {suffix!r}: {proc.stdout}",
+    )
+    cli_payload = json.loads(proc.stdout)
+    _require(
+        cli_payload.get("passed") is False,
+        f"CLI retornou passed!=False para {target_field} com {suffix!r}",
+    )
 
 
 def test_read_only_contract_references_asfc_and_ersc_fail_closed(tmp_path: Path) -> None:

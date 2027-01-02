@@ -115,8 +115,9 @@ VIOLATION_PQC_INVALID_TIMESTAMP = "PQC_INVALID_SIGNED_AT_UTC"
 VIOLATION_PQC_UNKNOWN_PROFILE = "PQC_UNKNOWN_SIGNATURE_PROFILE"
 VIOLATION_PQC_INVALID_OPERATION = "PQC_INVALID_OPERATION_OR_MODE"
 STRICT_RFC3339_UTC_NS_RE = re.compile(
-    r"^([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
-    r"T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(?:\.([0-9]{1,9}))?Z$"
+    r"\A([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(?:\.([0-9]{1,9}))?Z\Z",
+    re.ASCII,
 )
 
 # As 16 travas epistêmicas canônicas em NormativeStatus (ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1).
@@ -1471,7 +1472,7 @@ def _check_v02_canonicalization_and_floats(
 def _parse_strict_rfc3339_utc_ns(value: Any) -> tuple[int, int] | None:
     if not isinstance(value, str):
         return None
-    match = STRICT_RFC3339_UTC_NS_RE.match(value)
+    match = STRICT_RFC3339_UTC_NS_RE.fullmatch(value)
     if match is None:
         return None
     year, month, day, hour, minute, second = (int(match.group(idx)) for idx in range(1, 7))

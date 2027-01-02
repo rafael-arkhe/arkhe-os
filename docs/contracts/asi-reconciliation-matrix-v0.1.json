@@ -59,6 +59,55 @@
     "open_issue_ref": "ASI-B08",
     "non_overlap_rule": "Aprovação externa no plano P9 (M04 Self-Modification Gate e M07 Independent Evaluation Plane) é coordenada com a governança ASI L7–L10 / Seams S6–S7 em NvFGKO7LV4A por meio de envelope operacional assinado e imutável; o Arkhe-OS não reimplementa nem substitui Authority Tokens L8 ou ShadowEvaluator de NvFGKO7LV4A, consumindo exclusivamente evidência assinada verificável em modo fail-closed."
   },
+  "read_only_contract_references": {
+    "asfc_v0_1": {
+      "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+      "short_id": "ASFC-v0.1",
+      "delta_id": "RA-01.2",
+      "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+      "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+      "access_mode": "READ_ONLY",
+      "relation": "READ_ONLY_REFERENCE",
+      "gate_g0_mutation_allowed": false,
+      "epistemic_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED",
+      "freeze_status": "NOT_AUTHORIZED",
+      "bound_modules": [
+        "M02",
+        "M06",
+        "M08",
+        "M09"
+      ],
+      "required_constructs": [
+        "AUTHORITY_STATE_MACHINE",
+        "ExecutionFence",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE"
+      ],
+      "rejected_revocation_models": {
+        "SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"
+      }
+    },
+    "aos_pqc_transition_policy_v0_1": {
+      "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+      "schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "access_mode": "READ_ONLY",
+      "relation": "READ_ONLY_REFERENCE",
+      "epistemic_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED",
+      "freeze_status": "FREEZE_NOT_AUTHORIZED",
+      "cutoff_date": "2028-01-01",
+      "ed25519_deprecated_until": "2027-12-31",
+      "ed25519_sign_disallowed_from": "2028-01-01",
+      "ed25519_post_cutoff_rejection_code": "ED25519_SIGN_DISALLOWED_POST_2028",
+      "ed25519_post_cutoff_verify_mode": "legacy-use",
+      "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+      "allowed_post_cutoff_profiles": [
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65"
+      ]
+    }
+  },
   "invariants": [
     {
       "id": "ASI-I01",
@@ -246,7 +295,30 @@
         "ASI-B02",
         "ASI-B03"
       ],
-      "reconciliation_notes": "Coberto integralmente por AOS-AUTH-001 (COSE_Sign1 Ed25519 puro, External AAD ARKHE-AOS-AUTH-001-v1, EffectiveAuthority, RevocationState monotônico e max_uses atômico)."
+      "reconciliation_notes": "Coberto integralmente por AOS-AUTH-001 (COSE_Sign1 Ed25519 puro, External AAD ARKHE-AOS-AUTH-001-v1, EffectiveAuthority, RevocationState monotônico e max_uses atômico).",
+      "asfc_v0_1_binding": {
+        "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+        "short_id": "ASFC-v0.1",
+        "delta_id": "RA-01.2",
+        "access_mode": "READ_ONLY",
+        "asfc_sections": [
+          "ASFC-02",
+          "ASFC-03"
+        ],
+        "required_constructs": [
+          "AUTHORITY_STATE_MACHINE",
+          "SNAPSHOT_ONLY => REVOCATION_COVERAGE_NOT_ESTABLISHED"
+        ],
+        "accepted_revocation_models": [
+          "SHARED_AUTHORITY_ORDER",
+          "SOURCE_PREPARE_AND_FENCE",
+          "AUTHORITY_INGESTION_ORDER"
+        ],
+        "rejected_revocation_models": {
+          "SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"
+        },
+        "semantics": "Serializa transições de autoridade em AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I05), impõe CONSUMED_COUNT <= 1 e rejeita SNAPSHOT_ONLY em modo fail-closed com REVOCATION_COVERAGE_NOT_ESTABLISHED."
+      }
     },
     {
       "id": "M03",
@@ -319,7 +391,24 @@
       "related_blockers": [
         "ASI-B09"
       ],
-      "reconciliation_notes": "Utiliza perfil dedicado de validação de escopo (scope_validation_profile_id/version) em AOS-AUTH-001 com política default-deny de saída de rede e registro obrigatório no ledger."
+      "reconciliation_notes": "Utiliza perfil dedicado de validação de escopo (scope_validation_profile_id/version) em AOS-AUTH-001 com política default-deny de saída de rede e registro obrigatório no ledger.",
+      "asfc_v0_1_binding": {
+        "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+        "short_id": "ASFC-v0.1",
+        "delta_id": "RA-01.2",
+        "access_mode": "READ_ONLY",
+        "asfc_sections": [
+          "ASFC-02",
+          "ASFC-04"
+        ],
+        "required_constructs": [
+          "AUTHORITY_STATE_MACHINE",
+          "ExecutionFence"
+        ],
+        "fencing_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+        "fencing_semantics_lock": "FENCING != ROLLBACK",
+        "semantics": "Acopla autorização de egresso a AUTHORITY_STATE_MACHINE e impõe ExecutionFence no alvo de egresso (TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT; FENCING != ROLLBACK)."
+      }
     },
     {
       "id": "M07",
@@ -359,7 +448,27 @@
       "related_blockers": [
         "ASI-B11"
       ],
-      "reconciliation_notes": "Preserva a matriz de estados de AOS-RECOVERY-001 (proibindo CONTAINMENT -> OPERATIONAL e HALTED -> OPERATIONAL diretos) e adiciona acionamento de contenção fora de banda."
+      "reconciliation_notes": "Preserva a matriz de estados de AOS-RECOVERY-001 (proibindo CONTAINMENT -> OPERATIONAL e HALTED -> OPERATIONAL diretos) e adiciona acionamento de contenção fora de banda.",
+      "asfc_v0_1_binding": {
+        "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+        "short_id": "ASFC-v0.1",
+        "delta_id": "RA-01.2",
+        "access_mode": "READ_ONLY",
+        "asfc_sections": [
+          "ASFC-03",
+          "ASFC-04",
+          "ASFC-05"
+        ],
+        "required_constructs": [
+          "SNAPSHOT_ONLY => REVOCATION_COVERAGE_NOT_ESTABLISHED",
+          "ExecutionFence",
+          "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE"
+        ],
+        "fencing_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+        "fencing_semantics_lock": "FENCING != ROLLBACK",
+        "unknown_effect_rule": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "semantics": "Contenção fora de banda rejeita SNAPSHOT_ONLY (REVOCATION_COVERAGE_NOT_ESTABLISHED), aplica ExecutionFence contra executores zumbis (FENCING != ROLLBACK) e encaminha EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE sem retry automático."
+      }
     },
     {
       "id": "M09",
@@ -381,7 +490,26 @@
         "ASI-B07",
         "ASI-B12"
       ],
-      "reconciliation_notes": "Satisfeito integralmente por AOS-EFFECT-001 (ACK != COMPLETED, PARTIAL != FAILED, idempotency-scope) e AOS-RECOVERY-001 (R0–R8, C1–C11, F1–F7, external-status-query/response)."
+      "reconciliation_notes": "Satisfeito integralmente por AOS-EFFECT-001 (ACK != COMPLETED, PARTIAL != FAILED, idempotency-scope) e AOS-RECOVERY-001 (R0–R8, C1–C11, F1–F7, external-status-query/response).",
+      "asfc_v0_1_binding": {
+        "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+        "short_id": "ASFC-v0.1",
+        "delta_id": "RA-01.2",
+        "access_mode": "READ_ONLY",
+        "asfc_sections": [
+          "ASFC-04",
+          "ASFC-05",
+          "ASFC-07"
+        ],
+        "required_constructs": [
+          "ExecutionFence",
+          "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE"
+        ],
+        "fencing_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+        "fencing_semantics_lock": "FENCING != ROLLBACK",
+        "unknown_effect_rule": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "semantics": "Reconcilia efeitos externos sob ExecutionFence (FENCING != ROLLBACK) e impõe EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE com proibição estrita de retry cego ou automático (ASFC-I08, ASFC-I11)."
+      }
     },
     {
       "id": "M10",

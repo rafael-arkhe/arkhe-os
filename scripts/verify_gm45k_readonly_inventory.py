@@ -142,6 +142,7 @@ REGULATORY_EVIDENCE_REQUIRED_KEYS: frozenset[str] = frozenset(
 )
 
 SHELL_CHAINING_RE = re.compile(r"(?:;|&&|\|\||\||`|\$\(|>|<|\n|\r)")
+NON_PRINTABLE_ASCII_RE = re.compile(r"[^\x20-\x7e]")
 
 FORBIDDEN_COMMAND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
@@ -164,12 +165,12 @@ FORBIDDEN_COMMAND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 ALLOWED_READONLY_COMMAND_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^adb\s+devices\s+-l$"),
-    re.compile(r"^adb\s+shell\s+getprop\s+[A-Za-z0-9._-]+$"),
-    re.compile(r"^adb\s+shell\s+uname\s+-a$"),
-    re.compile(r"^adb\s+shell\s+cat\s+/proc/(?:version|cmdline)$"),
-    re.compile(r"^adb\s+shell\s+lsmod$"),
-    re.compile(r"^fastboot\s+getvar\s+[A-Za-z0-9._-]+$"),
+    re.compile(r"^adb +devices +-l$"),
+    re.compile(r"^adb +shell +getprop +[A-Za-z0-9._-]+$"),
+    re.compile(r"^adb +shell +uname +-a$"),
+    re.compile(r"^adb +shell +cat +/proc/(?:version|cmdline)$"),
+    re.compile(r"^adb +shell +lsmod$"),
+    re.compile(r"^fastboot +getvar +[A-Za-z0-9._-]+$"),
 )
 
 REQUIRED_GM_CLOSE_01_COMMANDS: tuple[str, ...] = (
@@ -226,8 +227,30 @@ class InventoryValidationReport:
         }
 
 
+def _reject_non_finite_constant(token: str) -> Any:
+    raise ValueError(f"constante numérica não finita proibida em JSON: {token!r}")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"chave JSON duplicada detectada (fail-closed): {key!r}")
+        result[key] = value
+    return result
+
+
+def _loads_strict_json(raw: str) -> Any:
+    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_non_finite_constant,
+    )
+
+
 def _normalize_command(command: str) -> str:
-    return " ".join(command.strip().split())
+    return " ".join(part for part in command.split(" ") if part)
 
 
 def _is_non_empty_str(value: Any) -> bool:
@@ -279,8 +302,8 @@ def _validate_schema_file(schema_path: Path, errors: list[str]) -> dict[str, Any
         errors.append(f"FAIL_CLOSED: schema estrutural ausente em {schema_path}")
         return None
     try:
-        schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        schema = _loads_strict_json(schema_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
         errors.append(f"FAIL_CLOSED: falha ao ler schema estrutural {schema_path}: {exc}")
         return None
 
@@ -347,6 +370,13 @@ def _validate_commands_executed(commands: Any, errors: list[str]) -> tuple[str, 
         if SHELL_CHAINING_RE.search(raw_cmd):
             errors.append(
                 f"FAIL_CLOSED: GM-I04: encadeamento ou redirecionamento de shell proibido em "
+                f"commands_executed[{idx}]: {raw_cmd!r}"
+            )
+            continue
+
+        if NON_PRINTABLE_ASCII_RE.search(raw_cmd):
+            errors.append(
+                f"FAIL_CLOSED: GM-I04: caractere de controle ou Unicode não-ASCII proibido em "
                 f"commands_executed[{idx}]: {raw_cmd!r}"
             )
             continue
@@ -429,8 +459,8 @@ def _validate_phase1_generic_lock(
         phase1_path = repo_root / PHASE1_LOCK_CONTRACT_REL
         if phase1_path.is_file():
             try:
-                phase1_doc = json.loads(phase1_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+                phase1_doc = _loads_strict_json(phase1_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
                 errors.append(
                     f"FAIL_CLOSED: GM-I05: falha ao inspecionar contrato genérico da Fase 1 "
                     f"({PHASE1_LOCK_CONTRACT_REL.as_posix()}): {exc}"
@@ -812,14 +842,14 @@ def validate_gm45k_readonly_inventory_file(
         )
 
     try:
-        payload = json.loads(bundle_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        payload = _loads_strict_json(bundle_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
         return InventoryValidationReport(
             valid=False,
             contract_id=EXPECTED_CONTRACT_ID,
             schema_version=EXPECTED_SCHEMA_VERSION,
             phase1_generic_contracts_lock=EXPECTED_PHASE1_LOCK,
-            errors=(f"FAIL_CLOSED: JSON malformado em {bundle_path}: {exc}",),
+            errors=(f"FAIL_CLOSED: JSON malformado ou inválido em {bundle_path}: {exc}",),
             gm_close_status=_compute_gm_close_status(
                 payload={},
                 normalized_commands=(),

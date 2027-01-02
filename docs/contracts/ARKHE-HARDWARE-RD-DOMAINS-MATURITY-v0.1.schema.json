@@ -391,7 +391,7 @@
       },
       "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE": {
         "gate_id": "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
-        "sector": "RTL Verification & Post-Silicon",
+        "sector": "RTL/Post-Silicon",
         "transition": "H3_LAB_PROTOTYPE -> H4_INDEPENDENT_METROLOGY",
         "affected_domains": [
           "H01",
@@ -407,9 +407,9 @@
         ],
         "bench_hardware_lock": "ESP32-S31",
         "bench_hardware_lock_classification": "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL",
-        "mirrored_extrapolation_risk_class": "RTL_LINTED_OR_SIMULATED_WITHOUT_SYNTHESIS_TIMING_AND_POST_SILICON_QUAL",
+        "mirrored_extrapolation_risk_class": "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
         "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
-        "description": "Portão setorial RTL Verification & Post-Silicon (SG05) em H3 -> H4: impõe RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6, bloqueia extrapolação de bancada ESP32-S31 e exige fechamento de síntese/timing e verificação pós-silício acreditada."
+        "description": "Portão setorial RTL/Post-Silicon em H3 -> H4: impõe RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6 e exige validação pós-silício e metrologia independente acreditada ISO/IEC 17025 (dev-kit ESP32-S31 != qualificação industrial/H4)."
       }
     },
     "immutable_contract_refs": {
@@ -536,7 +536,7 @@
     },
     "sectoral_h4_gate": {
       "$ref": "#/$defs/SectoralH4QualificationGate",
-      "description": "Portão setorial opcional de qualificação física para transição H3 -> H4 (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC, RTL Verification & Post-Silicon / ESP32-S31), vinculado por identificador canônico a ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1."
+      "description": "Portão setorial opcional de qualificação física para transição H3 -> H4 (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC, RTL/Post-Silicon), vinculado por identificador canônico a ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1."
     },
     "artifact_digest": {
       "$ref": "#/$defs/PrefixedDigest",
@@ -1466,7 +1466,7 @@
             "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
             "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
             "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
-            "RTL_LINTED_OR_SIMULATED_WITHOUT_SYNTHESIS_TIMING_AND_POST_SILICON_QUAL"
+            "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
           ]
         },
         "physical_qualification_verified": {
@@ -1574,7 +1574,7 @@
           "then": {
             "properties": {
               "mirrored_extrapolation_risk_class": {
-                "const": "RTL_LINTED_OR_SIMULATED_WITHOUT_SYNTHESIS_TIMING_AND_POST_SILICON_QUAL"
+                "const": "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
               }
             }
           }

@@ -47,6 +47,7 @@ REVIEW_PACKAGES_REL_PATH = Path(
 REGISTRY_MANIFEST_REL_PATH = Path(
     "docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json"
 )
+POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
 CLI_VERIFIER_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
 EXPECTED_BIAS_DENOMINATOR_ERROR_CODES = (
     "DENOMINATOR_RECONCILIATION_FAILED",
@@ -1868,9 +1869,11 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
     assert tuple(approval["gates"].keys()) == EXPECTED_GATES
     assert approval["gates"]["G7"]["status"] == "NOT_AUTHORIZED"
 
-    # 3. Confere independentemente cada hash SHA-256 em disco
+    # 3. Confere independentemente cada hash SHA-256 em disco (cobertura 11/11)
     artifacts = manifest_doc["manifest"]["artifacts"]
-    assert len(artifacts) >= 10
+    assert len(artifacts) == 11
+    artifact_paths = {entry["path"] for entry in artifacts}
+    assert ARCHITECTURE_DOC_REL_PATH.as_posix() in artifact_paths
     for entry in artifacts:
         abs_file = REPO_ROOT / entry["path"]
         assert abs_file.is_file(), f"artefato ausente no disco: {entry['path']}"
@@ -1878,6 +1881,44 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
         assert entry["sha256"] == actual_sha, (
             f"drift de hash em {entry['path']}: manifesto={entry['sha256']}, disco={actual_sha}"
         )
+
+    # 3b. Fail-closed se ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md for omitido ou adulterado
+    omitted_db_arch = copy.deepcopy(manifest_doc)
+    omitted_db_arch["manifest"]["artifacts"] = [
+        entry
+        for entry in omitted_db_arch["manifest"]["artifacts"]
+        if entry["path"] != ARCHITECTURE_DOC_REL_PATH.as_posix()
+    ]
+    assert "REGISTRY_MANIFEST_INVENTORY_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(omitted_db_arch, REPO_ROOT)
+    ]
+
+    tampered_db_arch_hash = copy.deepcopy(manifest_doc)
+    for entry in tampered_db_arch_hash["manifest"]["artifacts"]:
+        if entry["path"] == ARCHITECTURE_DOC_REL_PATH.as_posix():
+            entry["sha256"] = "sha256:" + "0" * 64
+    assert "REGISTRY_MANIFEST_HASH_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(tampered_db_arch_hash, REPO_ROOT)
+    ]
+
+    # 3c. Paridade exata DEP-I01..DEP-I08 entre EVIDENCE-POLICY-v0.2.json e o manifesto SSOT
+    policy_doc = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    manifest_dep_map = {item["id"]: item["description"] for item in manifest_doc["invariants"]}
+    policy_dep_map = policy_doc["deployment_governance"]["invariant_definitions"]
+    assert policy_dep_map == manifest_dep_map
+    assert verifier.validate_evidence_policy(policy_doc, registry_manifest=manifest_doc) == []
+
+    permuted_policy = copy.deepcopy(policy_doc)
+    p_defs = permuted_policy["deployment_governance"]["invariant_definitions"]
+    p_defs["DEP-I03"], p_defs["DEP-I06"], p_defs["DEP-I07"] = (
+        p_defs["DEP-I06"],
+        p_defs["DEP-I07"],
+        p_defs["DEP-I03"],
+    )
+    assert "POLICY_DEP_PARITY_DRIFT" in [
+        v.code
+        for v in verifier.validate_evidence_policy(permuted_policy, registry_manifest=manifest_doc)
+    ]
 
     # 4. Confere paridade dos 3 códigos semânticos no contrato JSON e no validador consumidor
     schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)

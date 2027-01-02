@@ -94,7 +94,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
-        self.assertGreaterEqual(summary["cases_total"], 15)
+        self.assertGreaterEqual(summary["cases_total"], 23)
 
         cases_by_name = {entry["case"]: entry for entry in summary["cases"]}
         for sectoral_case in (
@@ -112,11 +112,13 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
                 "SECTORAL_H4_GATE_VIOLATION",
             )
 
-        self.assertIn("agora_2026_factual_reference_drift", cases_by_name)
-        self.assertTrue(cases_by_name["agora_2026_factual_reference_drift"]["rejected_fail_closed"])
+        self.assertIn("literature_ref_agora_2026_factual_drift", cases_by_name)
+        self.assertTrue(
+            cases_by_name["literature_ref_agora_2026_factual_drift"]["rejected_fail_closed"]
+        )
         self.assertEqual(
-            cases_by_name["agora_2026_factual_reference_drift"]["expected_code"],
-            verifier.VIOLATION_LITERATURE_REFERENCE_DRIFT,
+            cases_by_name["literature_ref_agora_2026_factual_drift"]["expected_code"],
+            verifier.VIOLATION_LITERATURE_FACTUAL_DRIFT,
         )
 
     def test_partner_package_digest_description_uses_hardware_c14n_profile(self) -> None:

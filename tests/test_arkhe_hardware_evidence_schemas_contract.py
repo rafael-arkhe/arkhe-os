@@ -1698,3 +1698,65 @@ def test_partner_package_digest_description_references_hardware_canonicalization
         "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1" in desc,
         f"package_digest.description deve referenciar ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1: {desc!r}",
     )
+
+
+def test_trailing_newline_rejected_in_evidence_and_verifier_regexes() -> None:
+    """Teste negativo fail-closed: rejeita '\\n' final em regexes de versão/UTC e no fallback stdlib de pattern."""
+    schemas = _load_all_schemas()
+
+    _require(
+        V01_VERSION_RE.fullmatch("0.1.0\n") is None and V01_VERSION_RE.match("0.1.0\n") is None,
+        "V01_VERSION_RE deve rejeitar '\\n' final",
+    )
+    _require(
+        V02_VERSION_RE.fullmatch("0.2.0\n") is None
+        and V02_VERSION_RE.match("0.2.0\n") is None
+        and V02_VERSION_RE.fullmatch("arkhe.hardware_evidence.partner_package.v0.2\n") is None
+        and V02_VERSION_RE.match("arkhe.hardware_evidence.partner_package.v0.2\n") is None,
+        "V02_VERSION_RE deve rejeitar '\\n' final",
+    )
+    _require(
+        STRICT_UTC_V01_RE.fullmatch("2026-04-01T12:00:00Z\n") is None
+        and STRICT_UTC_V01_RE.match("2026-04-01T12:00:00Z\n") is None
+        and _parse_strict_rfc3339_utc("2026-04-01T12:00:00Z\n") is None,
+        "STRICT_UTC_V01_RE e _parse_strict_rfc3339_utc devem rejeitar '\\n' final",
+    )
+
+    mutated = _mutate(
+        _valid_partner_package,
+        lambda d: d.__setitem__("schema_version", "arkhe.hardware_evidence.partner_package.v0.2\n"),
+    )
+    ok, code, _ = route_and_validate(mutated, schemas)
+    _require(
+        not ok and code == "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+        f"route_and_validate deve rejeitar schema_version com '\\n' final (obtido ok={ok}, code={code})",
+    )
+
+    # Fallback stdlib de subschema["pattern"]: âncora '$' deve ter semântica ECMA-262 (não casar antes de '\n')
+    root_schema = schemas["partner_package.schema.json"]
+    by_id = {doc["$id"]: doc for doc in schemas.values()}
+    hex_schema = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    _require(
+        not _stdlib_evaluate("a" * 64, hex_schema, current_doc=root_schema, by_id=by_id),
+        "fallback stdlib deve aceitar hex SHA-256 válido sem '\\n' final",
+    )
+    _require(
+        bool(_stdlib_evaluate("a" * 64 + "\n", hex_schema, current_doc=root_schema, by_id=by_id)),
+        "fallback stdlib deve rejeitar '\\n' final em pattern ancorado com '$'",
+    )
+    escaped_dollar_schema = {"type": "string", "pattern": r"^\$100$"}
+    _require(
+        not _stdlib_evaluate("$100", escaped_dollar_schema, current_doc=root_schema, by_id=by_id)
+        and bool(
+            _stdlib_evaluate("$100\n", escaped_dollar_schema, current_doc=root_schema, by_id=by_id)
+        ),
+        "fallback stdlib deve preservar '\\$' literal e rejeitar '\\n' final em '$'",
+    )
+    charclass_dollar_schema = {"type": "string", "pattern": r"^[$]+$"}
+    _require(
+        not _stdlib_evaluate("$$", charclass_dollar_schema, current_doc=root_schema, by_id=by_id)
+        and bool(
+            _stdlib_evaluate("$$\n", charclass_dollar_schema, current_doc=root_schema, by_id=by_id)
+        ),
+        "fallback stdlib deve preservar '$' dentro de '[...]' e rejeitar '\\n' final em '$'",
+    )

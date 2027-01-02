@@ -12,7 +12,10 @@ Invariantes obrigatórios:
 - EMW-I02: absorção limitada A(omega) = 1 - |S11|^2 - |S21|^2 em [0, 1];
 - EMW-I03: limite integral banda-espessura de Rozanov para absorvedores não-magnéticos (mu_r = 1);
 - EMW-I04: acoplamento de incerteza (uncertainty_budget) e proveniência (evidence_origin)
-  entre escalas, bloqueando promoção de simulação/modelo teórico a validação experimental.
+  entre escalas, bloqueando promoção de simulação/modelo teórico a validação experimental;
+- EMW-I05: separação entre compósito disperso em parafina de bancada (paraffin_lab_composite)
+  e revestimento/componente estrutural qualificado em ambiente operacional (qualificação
+  industrial H05/HW-I01..I20 remetida a MT50apLf6HA).
 """
 
 from __future__ import annotations
@@ -55,6 +58,13 @@ ALLOWED_VALIDATION_LEVELS = frozenset(
         "EXPERIMENTAL_THZ_TDS",
     }
 )
+ALLOWED_SPECIMEN_MATRICES = frozenset(
+    {
+        "paraffin_lab_composite",
+        "free_standing_coupon",
+        "structural_panel",
+    }
+)
 REQUIRED_SCALES = (
     "atomic_electronic",
     "microstructural",
@@ -64,7 +74,7 @@ REQUIRED_TRANSITIONS = (
     ("atomic_electronic", "microstructural"),
     ("microstructural", "macroscopic_metastructure"),
 )
-REQUIRED_INVARIANT_IDS = ("EMW-I01", "EMW-I02", "EMW-I03", "EMW-I04")
+REQUIRED_INVARIANT_IDS = ("EMW-I01", "EMW-I02", "EMW-I03", "EMW-I04", "EMW-I05")
 
 
 def _is_finite_number(value: Any) -> bool:
@@ -206,6 +216,16 @@ def validate_emw_multiscale_absorber(
             "claimed_validation_level",
             "experimental_promotion_authorized",
             "numerical_tolerance_epsilon",
+            "specimen_matrix",
+            "environmental_qualification",
+            "operational_qualification_authorized",
+        }
+    )
+    env_qual_keys = frozenset(
+        {
+            "thermal_cycling_verified",
+            "humidity_verified",
+            "oxidation_verified",
         }
     )
     epsilon_num = 1e-6
@@ -224,6 +244,21 @@ def validate_emw_multiscale_absorber(
             )
         else:
             epsilon_num = float(eps)
+        if gov["specimen_matrix"] not in ALLOWED_SPECIMEN_MATRICES:
+            errors.append(
+                f"epistemic_governance.specimen_matrix inválido: {gov['specimen_matrix']!r}"
+            )
+        env_qual = gov["environmental_qualification"]
+        if _validate_exact_keys(
+            env_qual, env_qual_keys, "epistemic_governance.environmental_qualification", errors
+        ):
+            for flag in sorted(env_qual_keys):
+                if not isinstance(env_qual[flag], bool):
+                    errors.append(
+                        f"epistemic_governance.environmental_qualification.{flag} deve ser bool"
+                    )
+        if not isinstance(gov["operational_qualification_authorized"], bool):
+            errors.append("epistemic_governance.operational_qualification_authorized deve ser bool")
 
     # Escala 1: atômica / estrutura eletrônica
     atomic = payload["atomic_electronic_scale"]
@@ -787,6 +822,39 @@ def validate_emw_multiscale_absorber(
                 "promoção experimental"
             )
 
+        # EMW-I05: trava operational_qualification_authorized=false para paraffin_lab_composite
+        # e exige evidência experimental + qualificação ambiental completa para autorização operacional
+        # (qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA).
+        specimen_matrix = gov.get("specimen_matrix")
+        env_qual = gov.get("environmental_qualification")
+        op_qual_auth = gov.get("operational_qualification_authorized")
+
+        if specimen_matrix == "paraffin_lab_composite" and op_qual_auth is True:
+            errors.append(
+                "OPERATIONAL_QUALIFICATION_BLOCKED (EMW-I05): compósito disperso em parafina "
+                "de bancada (paraffin_lab_composite) trava operational_qualification_authorized=false; "
+                "qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA"
+            )
+        if op_qual_auth is True:
+            if promo_auth is not True or macro_origin not in EXPERIMENTAL_ORIGINS:
+                errors.append(
+                    "OPERATIONAL_QUALIFICATION_BLOCKED (EMW-I05): "
+                    "operational_qualification_authorized=true exige evidência experimental "
+                    "macroscópica (VNA_EXPERIMENTAL ou THZ_TDS_EXPERIMENTAL) e "
+                    "experimental_promotion_authorized=true"
+                )
+            if not isinstance(env_qual, dict) or not (
+                env_qual.get("thermal_cycling_verified") is True
+                and env_qual.get("humidity_verified") is True
+                and env_qual.get("oxidation_verified") is True
+            ):
+                errors.append(
+                    "OPERATIONAL_QUALIFICATION_BLOCKED (EMW-I05): "
+                    "operational_qualification_authorized=true exige qualificação ambiental "
+                    "completa (thermal_cycling_verified, humidity_verified, oxidation_verified); "
+                    "qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA"
+                )
+
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(f"FAIL_CLOSED: violação de {CONTRACT_ID}:\n - {joined}")
@@ -799,6 +867,8 @@ def validate_emw_multiscale_absorber(
         "min_absorption": min_absorption,
         "max_absorption": max_absorption,
         "claimed_validation_level": gov["claimed_validation_level"],
+        "specimen_matrix": gov["specimen_matrix"],
+        "operational_qualification_authorized": gov["operational_qualification_authorized"],
     }
 
 
@@ -930,6 +1000,13 @@ def _valid_nonmagnetic_simulated_absorber() -> dict[str, Any]:
             "claimed_validation_level": "NUMERICAL_SIMULATION",
             "experimental_promotion_authorized": False,
             "numerical_tolerance_epsilon": 1e-6,
+            "specimen_matrix": "paraffin_lab_composite",
+            "environmental_qualification": {
+                "thermal_cycling_verified": False,
+                "humidity_verified": False,
+                "oxidation_verified": False,
+            },
+            "operational_qualification_authorized": False,
         },
     }
 
@@ -1100,3 +1177,105 @@ def test_fails_closed_when_contract_or_scale_missing(tmp_path: Path) -> None:
     del missing_scale["atomic_electronic_scale"]
     with pytest.raises(ValueError, match="atomic_electronic_scale"):
         validate_emw_multiscale_absorber(missing_scale)
+
+
+def test_paraffin_lab_composite_blocks_operational_qualification_promotion() -> None:
+    """EMW-I05: bloqueia promoção de VNA em parafina (FCN@CAs) a qualificação operacional."""
+    from jsonschema import Draft202012Validator, ValidationError
+
+    schema = validate_contract_schema(REPO_ROOT)
+    validator = Draft202012Validator(schema)
+
+    # 1) FCN@CAs (Wu et al., J. Alloys Compd. 2027, doi:10.1016/j.jallcom.2026.193449):
+    # medição VNA de bancada em compósito disperso em parafina é válida como VNA experimental,
+    # mas mantém operational_qualification_authorized=False.
+    fcn_cas_paraffin = _valid_nonmagnetic_simulated_absorber()
+    fcn_cas_paraffin["design_id"] = "fcn-cas-paraffin-vna-2027"
+    fcn_cas_paraffin["atomic_electronic_scale"]["material_system"] = "FeCoNi_carbon_aerogel_FCN_CAs"
+    fcn_cas_paraffin["macroscopic_metastructure_scale"]["evidence_origin"] = "VNA_EXPERIMENTAL"
+    fcn_cas_paraffin["macroscopic_metastructure_scale"]["provenance_ref"] = (
+        "doi:10.1016/j.jallcom.2026.193449"
+    )
+    fcn_cas_paraffin["epistemic_governance"] = {
+        "claimed_validation_level": "EXPERIMENTAL_VNA",
+        "experimental_promotion_authorized": True,
+        "numerical_tolerance_epsilon": 1e-6,
+        "specimen_matrix": "paraffin_lab_composite",
+        "environmental_qualification": {
+            "thermal_cycling_verified": False,
+            "humidity_verified": False,
+            "oxidation_verified": False,
+        },
+        "operational_qualification_authorized": False,
+    }
+    validator.validate(fcn_cas_paraffin)
+    res_paraffin = validate_emw_multiscale_absorber(fcn_cas_paraffin)
+    assert res_paraffin["specimen_matrix"] == "paraffin_lab_composite"
+    assert res_paraffin["operational_qualification_authorized"] is False
+
+    # 2) Adversarial: tentativa de promover amostra dispersa em parafina a qualificação operacional
+    # (mesmo forjando flags ambientais como True) deve falhar fail-closed no schema e no validador.
+    promoted_paraffin = copy.deepcopy(fcn_cas_paraffin)
+    promoted_paraffin["epistemic_governance"]["environmental_qualification"] = {
+        "thermal_cycling_verified": True,
+        "humidity_verified": True,
+        "oxidation_verified": True,
+    }
+    promoted_paraffin["epistemic_governance"]["operational_qualification_authorized"] = True
+    with pytest.raises(ValidationError):
+        validator.validate(promoted_paraffin)
+    with pytest.raises(ValueError, match="OPERATIONAL_QUALIFICATION_BLOCKED"):
+        validate_emw_multiscale_absorber(promoted_paraffin)
+
+    # 3) Adversarial: painel estrutural com qualificação ambiental incompleta não pode autorizar
+    # qualificação operacional.
+    incomplete_env_panel = copy.deepcopy(fcn_cas_paraffin)
+    incomplete_env_panel["epistemic_governance"]["specimen_matrix"] = "structural_panel"
+    incomplete_env_panel["epistemic_governance"]["environmental_qualification"] = {
+        "thermal_cycling_verified": True,
+        "humidity_verified": True,
+        "oxidation_verified": False,
+    }
+    incomplete_env_panel["epistemic_governance"]["operational_qualification_authorized"] = True
+    with pytest.raises(ValidationError):
+        validator.validate(incomplete_env_panel)
+    with pytest.raises(ValueError, match="OPERATIONAL_QUALIFICATION_BLOCKED"):
+        validate_emw_multiscale_absorber(incomplete_env_panel)
+
+    # 4) Adversarial: painel estrutural apenas simulado não pode autorizar qualificação operacional.
+    sim_panel = _valid_nonmagnetic_simulated_absorber()
+    sim_panel["epistemic_governance"]["specimen_matrix"] = "structural_panel"
+    sim_panel["epistemic_governance"]["environmental_qualification"] = {
+        "thermal_cycling_verified": True,
+        "humidity_verified": True,
+        "oxidation_verified": True,
+    }
+    sim_panel["epistemic_governance"]["operational_qualification_authorized"] = True
+    with pytest.raises(ValidationError):
+        validator.validate(sim_panel)
+    with pytest.raises(ValueError, match="OPERATIONAL_QUALIFICATION_BLOCKED"):
+        validate_emw_multiscale_absorber(sim_panel)
+
+    # 5) Positivo: painel estrutural e cupom autoportante com VNA experimental e qualificação
+    # ambiental completa (ciclo térmico, umidade, oxidação) podem autorizar qualificação operacional.
+    for matrix in ("free_standing_coupon", "structural_panel"):
+        qualified_panel = copy.deepcopy(fcn_cas_paraffin)
+        qualified_panel["epistemic_governance"]["specimen_matrix"] = matrix
+        qualified_panel["epistemic_governance"]["environmental_qualification"] = {
+            "thermal_cycling_verified": True,
+            "humidity_verified": True,
+            "oxidation_verified": True,
+        }
+        qualified_panel["epistemic_governance"]["operational_qualification_authorized"] = True
+        validator.validate(qualified_panel)
+        res_qualified = validate_emw_multiscale_absorber(qualified_panel)
+        assert res_qualified["specimen_matrix"] == matrix
+        assert res_qualified["operational_qualification_authorized"] is True
+
+    # 6) Adversarial: specimen_matrix fora do enum falha fail-closed.
+    invalid_matrix = copy.deepcopy(fcn_cas_paraffin)
+    invalid_matrix["epistemic_governance"]["specimen_matrix"] = "unknown_matrix"
+    with pytest.raises(ValidationError):
+        validator.validate(invalid_matrix)
+    with pytest.raises(ValueError, match="specimen_matrix inválido"):
+        validate_emw_multiscale_absorber(invalid_matrix)

@@ -1400,3 +1400,60 @@ def test_gm45k_readonly_inventory_schema_direct_validator_rejects_trailing_newli
             raise AssertionError(
                 f"FAIL_CLOSED: Draft202012Validator aceitou {field_path} com sufixo {suffix!r}"
             )
+
+
+@pytest.mark.parametrize(
+    ("vector_name", "raw_payload", "expected_code_fragment"),
+    [
+        ("nfc_key_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "JSON_NFC_KEY_COLLISION"),
+        ("ieee754_overflow", '{"metric": 1e309}', "JSON_NON_FINITE"),
+        ("utf8_surrogate", r'{"field": "\ud800"}', "JSON_UTF8_SURROGATE"),
+    ],
+)
+def test_gm45k_cli_rejects_f01_nfc_overflow_surrogate(
+    tmp_path: Path,
+    vector_name: str,
+    raw_payload: str,
+    expected_code_fragment: str,
+) -> None:
+    """Teste consumidor fail-closed F0.1: rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    bundle_path = tmp_path / f"f01_{vector_name}.json"
+    bundle_path.write_text(raw_payload, encoding="utf-8")
+
+    proc = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+    assert proc.returncode == 1, (
+        f"FAIL_CLOSED: vetor F0.1 `{vector_name}` deveria retornar exit 1: "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+    report = json.loads(proc.stdout)
+    assert report["valid"] is False
+    assert any(expected_code_fragment in err for err in report["errors"]), (
+        f"erro F0.1 esperado ({expected_code_fragment}) ausente para `{vector_name}`: "
+        f"{report['errors']!r}"
+    )
+    assert all(
+        report["gm_close_status"][f"GM-CLOSE-0{idx}"]["status"] == "BLOCKED" for idx in range(1, 5)
+    )
+
+    self_test_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(REPO_ROOT / VALIDATOR_SCRIPT_REL_PATH),
+            "--self-test",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert self_test_proc.returncode == 0, self_test_proc.stdout + self_test_proc.stderr
+    self_test_report = json.loads(self_test_proc.stdout)
+    assert self_test_report["passed"] is True
+    checks_by_name = {item["name"]: item for item in self_test_report["checks"]}
+    for expected_check in (
+        "reject_f01_nfc_key_collision",
+        "reject_f01_ieee754_overflow",
+        "reject_f01_utf8_surrogate",
+    ):
+        assert checks_by_name[expected_check]["passed"] is True

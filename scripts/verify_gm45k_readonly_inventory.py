@@ -33,6 +33,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+try:
+    from _strict_json_f01 import (
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import (
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA_REL = Path("docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json")
 PHASE1_LOCK_CONTRACT_REL = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
@@ -228,26 +245,9 @@ class InventoryValidationReport:
         }
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    raise ValueError(f"constante numérica não finita proibida em JSON: {token!r}")
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"chave JSON duplicada detectada (fail-closed): {key!r}")
-        result[key] = value
-    return result
-
-
 def _loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
-    return json.loads(
-        raw,
-        object_pairs_hook=_reject_duplicate_keys,
-        parse_constant=_reject_non_finite_constant,
-    )
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT `scripts/_strict_json_f01.py`."""
+    return loads_strict_json_f01(raw)
 
 
 def _normalize_command(command: str) -> str:
@@ -1245,6 +1245,55 @@ def run_gm45k_self_test(
         errors.append(
             f"FAIL_CLOSED: self-test[reject_duplicate_json_key_and_non_finite_constant]: {detail}"
         )
+
+    # 6b. Rejeição fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 (1e309) e surrogate UTF-8 (\ud800)
+    f01_self_test_cases: tuple[tuple[str, str, str, str], ...] = (
+        (
+            "reject_f01_nfc_key_collision",
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+            CODE_JSON_NFC_KEY_COLLISION,
+            "colisão Unicode NFC entre chaves rejeitada via SSOT F0.1",
+        ),
+        (
+            "reject_f01_ieee754_overflow",
+            '{"metric": 1e309}',
+            CODE_JSON_NON_FINITE,
+            "overflow IEEE-754 (1e309) rejeitado via SSOT F0.1",
+        ),
+        (
+            "reject_f01_utf8_surrogate",
+            r'{"field": "\ud800"}',
+            CODE_JSON_UTF8_SURROGATE,
+            "surrogate UTF-8 (\\ud800) rejeitado via SSOT F0.1",
+        ),
+    )
+    for f01_name, raw_payload, expected_f01_code, ok_detail in f01_self_test_cases:
+        observed_code: str | None = None
+        try:
+            _loads_strict_json(raw_payload)
+        except StrictJsonF01Error as exc:
+            observed_code = exc.code
+        if observed_code == expected_f01_code:
+            checks.append(
+                SelfTestVectorResult(
+                    name=f01_name,
+                    passed=True,
+                    details=ok_detail,
+                )
+            )
+        else:
+            detail = (
+                f"parser F0.1 falhou: esperado código {expected_f01_code!r}, "
+                f"observado {observed_code!r}"
+            )
+            checks.append(
+                SelfTestVectorResult(
+                    name=f01_name,
+                    passed=False,
+                    details=detail,
+                )
+            )
+            errors.append(f"FAIL_CLOSED: self-test[{f01_name}]: {detail}")
 
     # 7. Rejeição fail-closed de caracteres de controle ASCII e espaços Unicode não-ASCII em comandos
     adversarial_whitespace_cmds = (

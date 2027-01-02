@@ -2047,3 +2047,71 @@ def test_spt_txn_schema_direct_validator_rejects_trailing_newlines(suffix: str) 
             raise AssertionError(
                 f"FAIL_CLOSED: subschema de {date_field} (sem const) aceitou {sample + suffix!r}"
             )
+
+
+@pytest.mark.parametrize(
+    ("vector_name", "raw_payload", "expected_message_fragment"),
+    [
+        ("nfc_key_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "NFC"),
+        ("ieee754_overflow", '{"ttl_ns": 1e309}', "não finito"),
+        ("utf8_surrogate", r'{"spt_txn_id": "\ud800"}', "surrogate"),
+    ],
+)
+def test_spt_txn_cli_rejects_f01_nfc_overflow_surrogate(
+    tmp_path: Path,
+    vector_name: str,
+    raw_payload: str,
+    expected_message_fragment: str,
+) -> None:
+    """Teste consumidor fail-closed F0.1: rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    payload_file = tmp_path / f"f01_{vector_name}.json"
+    payload_file.write_text(raw_payload, encoding="utf-8")
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--payload",
+            str(payload_file),
+            "--evaluation-date",
+            "2027-12-31",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1, (
+        f"FAIL_CLOSED: vetor F0.1 `{vector_name}` deveria retornar exit 1: "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+    report = json.loads(proc.stdout)
+    assert report.get("passed") is False
+    assert report.get("status") == "REJECTED_FAIL_CLOSED"
+    assert report.get("python_optimize") is True
+    assert any(
+        item.get("code") == "AND_SPT_JSON_PARSE_ERROR"
+        and expected_message_fragment in item.get("message", "")
+        for item in report.get("violations", [])
+    ), f"violação F0.1 esperada ausente para `{vector_name}`: {report.get('violations')!r}"
+
+    self_test_proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert self_test_proc.returncode == 0, self_test_proc.stdout + self_test_proc.stderr
+    self_test_report = json.loads(self_test_proc.stdout)
+    assert self_test_report.get("passed") is True
+    vectors_by_name = {
+        vec["name"]: vec for vec in self_test_report.get("self_test_summary", {}).get("vectors", [])
+    }
+    for expected_vector in (
+        "negative_f01_nfc_key_collision",
+        "negative_f01_ieee754_overflow",
+        "negative_f01_utf8_surrogate",
+    ):
+        assert vectors_by_name[expected_vector]["passed"] is True

@@ -44,7 +44,7 @@ import os
 import shutil
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -292,6 +292,23 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _find_disallowed_line_break_paths(node: Any, path: str = "$") -> list[str]:
+    """Localiza recursivamente chaves de objeto ou valores string contendo `\\n` ou `\\r`."""
+    violations: list[str] = []
+    if isinstance(node, Mapping):
+        for key, value in node.items():
+            if isinstance(key, str) and ("\n" in key or "\r" in key):
+                violations.append(f"{path}.key[{key!r}]")
+            child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
+            violations.extend(_find_disallowed_line_break_paths(value, child_path))
+    elif isinstance(node, (list, tuple)):
+        for idx, item in enumerate(node):
+            violations.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
+    elif isinstance(node, str) and ("\n" in node or "\r" in node):
+        violations.append(path)
+    return violations
+
+
 def compute_file_sha256(path: Path) -> str:
     """Calcula digest determinístico `sha256:<64-hex>` dos bytes de um arquivo."""
     if not path.is_file():
@@ -366,6 +383,12 @@ def load_strict_json_file(path: Path) -> tuple[dict[str, Any], str]:
         raise AgiGoF0ReadinessError(
             "SCHEMA_VALIDATION_FAILED",
             f"raiz JSON deve ser objeto em {path.as_posix()}",
+        )
+    line_break_paths = _find_disallowed_line_break_paths(parsed)
+    if line_break_paths:
+        raise AgiGoF0ReadinessError(
+            "SCHEMA_VALIDATION_FAILED",
+            f"quebra de linha (\\n/\\r) proibida em {path.as_posix()}: {line_break_paths[:5]}",
         )
     return parsed, digest
 
@@ -1575,6 +1598,26 @@ def _mutate_non_canonical_immutable_contract_ref_key(tmp_root: Path) -> None:
     )
 
 
+def _mutate_schema_disallowed_line_break(tmp_root: Path) -> None:
+    schema_path = tmp_root / EXPECTED_AGI_GO_SCHEMAS[0]
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["properties"]["previous_artifact_digest"]["description"] += "\n"
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_matrix_disallowed_line_break_key(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    matrix_doc["extra\rkey"] = "forbidden"
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path], None]], ...]:
     return (
         ("clean_f0_baseline_passes", True, None, lambda _root: None),
@@ -1657,6 +1700,18 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             False,
             "IMMUTABLE_REF_UNRESOLVED",
             _mutate_non_canonical_immutable_contract_ref_key,
+        ),
+        (
+            "reject_schema_disallowed_line_break",
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _mutate_schema_disallowed_line_break,
+        ),
+        (
+            "reject_matrix_disallowed_line_break_key",
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _mutate_matrix_disallowed_line_break_key,
         ),
     )
 

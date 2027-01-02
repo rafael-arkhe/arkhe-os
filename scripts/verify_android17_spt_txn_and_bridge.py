@@ -1027,23 +1027,27 @@ def validate_bridge_parity(
                 )
 
         asfc_locks = asfc_ref.get("epistemic_locks")
+        expected_schema_locks = (
+            asfc_x_arkhe.get("epistemic_locks") if isinstance(asfc_x_arkhe, dict) else None
+        )
         if (
             not isinstance(asfc_locks, dict)
             or asfc_locks.get("epistemic_status") != "SPECIFIED_DRAFT"
             or asfc_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
             or asfc_locks.get("FORMAL_VERIFICATION") != "NOT_PERFORMED"
-            or asfc_locks.get("IMPLEMENTATION") != "IMPLEMENTATION_NOT_AUTHORIZED"
+            or asfc_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED"
             or asfc_locks.get("FREEZE") != "NOT_AUTHORIZED"
+            or (isinstance(expected_schema_locks, dict) and asfc_locks != expected_schema_locks)
         ):
             violations.append(
                 SptTxnViolation(
                     AND_SPT_BRIDGE_PARITY_MISMATCH,
                     "/aos_asfc_serialization_fencing_ref/epistemic_locks",
                     "epistemic_locks em aos_asfc_serialization_fencing_ref deve preservar "
-                    "epistemic_status=SPECIFIED_DRAFT, "
+                    "paridade literal com ASFC-v0.1 (epistemic_status=SPECIFIED_DRAFT, "
                     "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, "
                     "FORMAL_VERIFICATION=NOT_PERFORMED, "
-                    "IMPLEMENTATION=IMPLEMENTATION_NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED",
+                    "IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED)",
                 )
             )
 
@@ -1882,6 +1886,26 @@ def run_self_test(
             expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
             observed_valid=n10b_ok,
             observed_codes=n10b_codes,
+        )
+    )
+
+    # 12c. Negativo 10c: deriva literal de epistemic_locks.IMPLEMENTATION em aos_asfc_serialization_fencing_ref
+    drifted_asfc_lock_bridge = copy.deepcopy(bridge_mapping)
+    drifted_asfc_lock_bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"][
+        "IMPLEMENTATION"
+    ] = "IMPLEMENTATION_NOT_AUTHORIZED"
+    n10c_ok, n10c_codes = _run_payload_case(
+        _sample_valid_spt_payload(algorithm="ML-DSA-65", with_pqc_compliance=True),
+        eval_date="2028-01-01",
+        bridge_override=drifted_asfc_lock_bridge,
+    )
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_asfc_v01_epistemic_lock_drift",
+            expected_valid=False,
+            expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
+            observed_valid=n10c_ok,
+            observed_codes=n10c_codes,
         )
     )
 

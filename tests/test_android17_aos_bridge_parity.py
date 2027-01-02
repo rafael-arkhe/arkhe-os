@@ -749,23 +749,19 @@ def validate_asfc_serialization_fencing_readonly_ref(
     schema_locks = x_arkhe["epistemic_locks"]
     if (
         not isinstance(epistemic_locks, dict)
-        or epistemic_locks.get("epistemic_status") != schema_locks["epistemic_status"]
+        or epistemic_locks != schema_locks
         or epistemic_locks.get("epistemic_status") != "SPECIFIED_DRAFT"
-        or epistemic_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY")
-        != schema_locks["CROSS_CONTRACT_SEMANTIC_CONSISTENCY"]
         or epistemic_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
-        or epistemic_locks.get("FORMAL_VERIFICATION") != schema_locks["FORMAL_VERIFICATION"]
         or epistemic_locks.get("FORMAL_VERIFICATION") != "NOT_PERFORMED"
-        or epistemic_locks.get("IMPLEMENTATION") != "IMPLEMENTATION_NOT_AUTHORIZED"
-        or epistemic_locks.get("FREEZE") != schema_locks["FREEZE"]
+        or epistemic_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED"
         or epistemic_locks.get("FREEZE") != "NOT_AUTHORIZED"
     ):
         raise ValueError(
             "FAIL_CLOSED: travas epistêmicas em aos_asfc_serialization_fencing_ref devem "
-            "preservar epistemic_status=SPECIFIED_DRAFT, "
+            "preservar paridade literal com ASFC-v0.1 (epistemic_status=SPECIFIED_DRAFT, "
             "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, "
             "FORMAL_VERIFICATION=NOT_PERFORMED, "
-            "IMPLEMENTATION=IMPLEMENTATION_NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED"
+            "IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED)"
         )
 
     semantics = asfc_ref.get("semantics")
@@ -858,6 +854,14 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
     asfc_schema = load_asfc_schema()
     assert "asfc_v01_ref" not in bridge
     validate_asfc_serialization_fencing_readonly_ref(bridge, asfc_schema)
+    assert (
+        bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]
+        == asfc_schema["x-arkhe-contract"]["epistemic_locks"]
+    )
+    assert (
+        bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]["IMPLEMENTATION"]
+        == "NOT_AUTHORIZED"
+    )
 
     duplicated_ref = copy.deepcopy(bridge)
     duplicated_ref["asfc_v01_ref"] = copy.deepcopy(bridge["aos_asfc_serialization_fencing_ref"])
@@ -913,6 +917,7 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
         ("CROSS_CONTRACT_SEMANTIC_CONSISTENCY", "ESTABLISHED"),
         ("FORMAL_VERIFICATION", "VERIFIED"),
         ("IMPLEMENTATION", "AUTHORIZED"),
+        ("IMPLEMENTATION", "IMPLEMENTATION_NOT_AUTHORIZED"),
         ("FREEZE", "AUTHORIZED"),
     ):
         drifted_locks = copy.deepcopy(bridge)
@@ -929,12 +934,20 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
     with pytest.raises(ValueError, match="SYNCHRONOUS_AUTHORITATIVE"):
         validate_asfc_serialization_fencing_readonly_ref(drifted_plane_map, asfc_schema)
 
+    drifted_impl_lock = copy.deepcopy(bridge)
+    drifted_impl_lock["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]["IMPLEMENTATION"] = (
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+    )
+    with pytest.raises(ValueError, match="IMPLEMENTATION=NOT_AUTHORIZED"):
+        validate_asfc_serialization_fencing_readonly_ref(drifted_impl_lock, asfc_schema)
+
     # Verifica que o CLI SPT-Txn também rejeita fail-closed sob python3 -O quando ASFC-v0.1 deriva
     # ou quando a chave duplicada asfc_v01_ref é reintroduzida.
     script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
     for filename, mutated_payload in (
         ("drifted_asfc_bridge.json", drifted_fencing_schema_id),
         ("duplicated_asfc_bridge.json", duplicated_ref),
+        ("drifted_asfc_impl_lock_bridge.json", drifted_impl_lock),
     ):
         tampered_bridge_path = tmp_path / filename
         tampered_bridge_path.write_text(json.dumps(mutated_payload), encoding="utf-8")
@@ -963,6 +976,24 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
             for code in vec.get("observed_codes", [])
         }
         assert "AND_SPT_BRIDGE_PARITY_MISMATCH" in observed_vector_codes
+
+    # Verifica que --self-test --json sob python3 -O inclui e aprova os vetores negativos ASFC-v0.1
+    clean_self_test = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert clean_self_test.returncode == 0, clean_self_test.stdout + clean_self_test.stderr
+    clean_report = json.loads(clean_self_test.stdout)
+    assert clean_report.get("passed") is True
+    clean_vectors = {
+        vec["name"]: vec for vec in clean_report.get("self_test_summary", {}).get("vectors", [])
+    }
+    assert "negative_asfc_v01_duplicate_key_coexistence" in clean_vectors
+    assert clean_vectors["negative_asfc_v01_duplicate_key_coexistence"]["passed"] is True
+    assert "negative_asfc_v01_epistemic_lock_drift" in clean_vectors
+    assert clean_vectors["negative_asfc_v01_epistemic_lock_drift"]["passed"] is True
 
 
 # ---------------------------------------------------------------------------

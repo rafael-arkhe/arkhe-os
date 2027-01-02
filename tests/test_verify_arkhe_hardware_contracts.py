@@ -238,6 +238,24 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertEqual(legacy_ok.verdict, "ALLOW_LEGACY_VERIFY_ONLY")
         self.assertIsNone(legacy_ok.rejection_code)
 
+    def test_pqc_timestamp_rejects_trailing_newline_fail_closed(self) -> None:
+        for malformed_ts in (
+            "2028-01-01T00:00:00.000000000Z\n",
+            "2027-12-31T23:59:59.999999999Z\n",
+            "2028-01-01T00:00:00Z\r\n",
+            "\n2028-01-01T00:00:00.000000000Z",
+        ):
+            self.assertIsNone(verifier._parse_strict_rfc3339_utc_ns(malformed_ts))
+            decision = verifier.evaluate_hardware_signature_pqc_policy(
+                "HYBRID_ED25519_ML_DSA_65",
+                malformed_ts,
+                operation="sign",
+                usage_mode="standard",
+            )
+            self.assertFalse(decision.allowed)
+            self.assertEqual(decision.verdict, "REJECT_FAIL_CLOSED")
+            self.assertEqual(decision.rejection_code, verifier.VIOLATION_PQC_INVALID_TIMESTAMP)
+
     def test_parse_strict_rfc3339_utc_ns_rejects_trailing_newlines_and_non_ascii_digits(
         self,
     ) -> None:

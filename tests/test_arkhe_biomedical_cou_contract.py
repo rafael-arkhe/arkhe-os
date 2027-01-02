@@ -1497,3 +1497,15 @@ def test_cli_verifier_layer3_accepts_consistent_mixed_sources_in_b2() -> None:
 
     violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
     assert violations == [], f"payload misto válido em B2 não deveria falhar: {violations}"
+
+
+def test_cou_l1_draft202012_validator_natively_rejects_trailing_newline_in_utc_timestamp() -> None:
+    """Paridade nativa Gate G3: falha se minLength/maxLength=30 for removido de UtcTimestampNanoseconds."""
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    payload = _valid_cou_payload(created_at="2026-12-30T14:25:36.123456789Z\n")
+    l1_errors = list(cou_validator.iter_errors(payload))
+    assert l1_errors, (
+        "Draft202012Validator deve rejeitar nativamente trailing \\n em UtcTimestampNanoseconds"
+    )

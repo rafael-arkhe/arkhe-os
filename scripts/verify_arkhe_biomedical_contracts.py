@@ -1776,6 +1776,15 @@ def validate_threat_matrix_and_fixtures(
                 )
             )
             continue
+        # Defesa anti-quebra de linha (paridade G3): rejeita \n/\r em todos os 9 fixtures
+        line_break_paths = _find_disallowed_line_break_paths(payload)
+        if line_break_paths:
+            violations.append(
+                Violation(
+                    "THREAT_FIXTURE_DISALLOWED_LINE_BREAK",
+                    f"{fid}: quebra de linha (\\n/\\r) proibida em {line_break_paths[0]}",
+                )
+            )
         # Defesa anti-digest laundering (DEP-I05/F05): recálculo JCS/SHA-256 real em cada fixture
         digest_state = payload.get("digest_verification_state")
         if digest_state == "DIGEST_MISMATCH":
@@ -1815,6 +1824,10 @@ def validate_threat_matrix_and_fixtures(
                         f"{fid} deveria passar no COU schema v0.2, mas falhou: {l1_errors[0].message}",
                     )
                 )
+            try:
+                _validate_ex_i03_real_calendar_utc(payload.get("created_at"))
+            except BiomedicalVerifierError as exc:
+                violations.append(Violation(exc.code, f"{fid}: {exc.message}"))
         elif fid == "DD-NEG-001":
             # F01: DD-NEG-001 isola exclusivamente a omissão do código universal DNP-06 (PR #854)
             if not l1_errors:
@@ -1844,6 +1857,10 @@ def validate_threat_matrix_and_fixtures(
                             f"{repaired_l1_errors[0].message}",
                         )
                     )
+                try:
+                    _validate_ex_i03_real_calendar_utc(repaired.get("created_at"))
+                except BiomedicalVerifierError as exc:
+                    violations.append(Violation(exc.code, f"{fid} (reparado): {exc.message}"))
         else:
             if not l1_errors:
                 violations.append(
@@ -2796,6 +2813,42 @@ def run_self_test(
             "rejeitado com THREAT_FIXTURE_DIGEST_LAUNDERING"
             if dl_ok
             else f"esperado THREAT_FIXTURE_DIGEST_LAUNDERING, obtido {dl_codes}",
+        )
+
+        # Caso negativo: trailing \n em DD-POS-001 rejeitado por validate_threat_matrix_and_fixtures
+        tampered_nl = copy.deepcopy(threat_fixtures)
+        dd_pos_nl = tampered_nl["fixtures"][0]["cou_payload"]
+        dd_pos_nl["cou_id"] = f"{dd_pos_nl['cou_id']}\n"
+        dd_pos_nl["cou_digest"] = compute_cou_digest(dd_pos_nl)
+        nl_codes = [
+            e.code
+            for e in validate_threat_matrix_and_fixtures(threat_matrix, tampered_nl, cou_validator)
+        ]
+        nl_ok = "THREAT_FIXTURE_DISALLOWED_LINE_BREAK" in nl_codes
+        record_case(
+            "negative_threat_fixture_trailing_newline_rejected",
+            nl_ok,
+            "rejeitado com THREAT_FIXTURE_DISALLOWED_LINE_BREAK"
+            if nl_ok
+            else f"esperado THREAT_FIXTURE_DISALLOWED_LINE_BREAK, obtido {nl_codes}",
+        )
+
+        # Caso negativo: data calendárica impossível 2026-02-31 em DD-POS-001 (EX-I03)
+        tampered_cal = copy.deepcopy(threat_fixtures)
+        dd_pos_cal = tampered_cal["fixtures"][0]["cou_payload"]
+        dd_pos_cal["created_at"] = "2026-02-31T09:10:00.123456789Z"
+        dd_pos_cal["cou_digest"] = compute_cou_digest(dd_pos_cal)
+        cal_codes = [
+            e.code
+            for e in validate_threat_matrix_and_fixtures(threat_matrix, tampered_cal, cou_validator)
+        ]
+        cal_ok = "EX_I03_IMPOSSIBLE_CALENDAR_DATE" in cal_codes
+        record_case(
+            "negative_threat_fixture_ex_i03_impossible_calendar_date_rejected",
+            cal_ok,
+            "rejeitado com EX_I03_IMPOSSIBLE_CALENDAR_DATE"
+            if cal_ok
+            else f"esperado EX_I03_IMPOSSIBLE_CALENDAR_DATE, obtido {cal_codes}",
         )
 
     # Caso negativo Digital Biomarkers: remoção de unevaluatedProperties: false na raiz (PR #839)

@@ -81,6 +81,28 @@ EXPECTED_EPISTEMIC_LADDER: tuple[str, ...] = (
 )
 EXPECTED_INVARIANT_IDS: tuple[str, ...] = tuple(f"AGI-GO-I{idx:02d}" for idx in range(1, 13))
 EXPECTED_THREAT_IDS: tuple[str, ...] = tuple(f"AGI-GO-T{idx:02d}" for idx in range(1, 21))
+EXPECTED_MODULE_IDS: tuple[str, ...] = tuple(f"M{idx:02d}" for idx in range(1, 31))
+EXPECTED_TEST_CATEGORY_IDS: tuple[str, ...] = tuple(f"T{idx}" for idx in range(1, 10))
+EXPECTED_CONTRACT_SCHEMA_IDS: tuple[str, ...] = (
+    "AGI-GO-IDENTITY-LINEAGE-001",
+    "AGI-GO-RESOURCE-GOVERNANCE-001",
+    "AGI-GO-DURABLE-EXECUTION-001",
+    "AOS-AUTH-001",
+    "AOS-EFFECT-001",
+    "AOS-RECOVERY-001",
+    "AOS-IDENTITY-BINDING-001",
+    "AOS-RESOURCE-001",
+    "AGI-GO-DELEGATION-ATTENUATION-001",
+    "AGI-GO-COGNITIVE-ISOLATION-001",
+    "AGI-GO-ABSTENTION-CALIBRATION-001",
+    "AGI-GO-CONTEXT-ISOLATION-001",
+    "AGI-GO-MEMORY-PROVENANCE-001",
+    "AGI-GO-TOOL-MEDIATION-001",
+    "AGI-GO-EGRESS-CONTROL-001",
+    "AGI-GO-CONTAINMENT-SIGNAL-001",
+    "AGI-GO-CHANGE-APPROVAL-001",
+    "AGI-GO-EVIDENCE-REPLAY-001",
+)
 EXPECTED_LOGICAL_MESSAGE_CONTRACTS: tuple[str, ...] = (
     "AGENT_CREATE",
     "AGENT_REGISTER",
@@ -103,6 +125,32 @@ EXPECTED_LOGICAL_MESSAGE_CONTRACTS: tuple[str, ...] = (
 )
 EXPECTED_AACA_MAPPING_MODE = "READ_ONLY"
 EXPECTED_AACA_TARGET_LOOP_ID = "u9d5cRrs1Gw"
+EXPECTED_AACA_STATES: tuple[str, ...] = (
+    "NOT_STARTED",
+    "DECLARED_ONLY",
+    "IMPLEMENTED",
+    "STATIC_VERIFIED",
+    "TESTED_PASS",
+    "TESTED_FAIL",
+    "PARTIAL",
+    "BLOCKED",
+    "NOT_ESTABLISHED",
+    "HOMOLOGATED",
+)
+EXPECTED_NON_PROGRESSIVE_AACA_STATES: tuple[str, ...] = (
+    "TESTED_FAIL",
+    "PARTIAL",
+    "BLOCKED",
+    "NOT_ESTABLISHED",
+)
+EXPECTED_AACA_CORRESPONDENCE_TABLE: dict[str, tuple[str, ...]] = {
+    "HYPOTHESIS": ("NOT_STARTED",),
+    "SPECIFIED": ("DECLARED_ONLY",),
+    "IMPLEMENTED": ("IMPLEMENTED", "STATIC_VERIFIED"),
+    "EXPERIMENTALLY_VALIDATED": ("TESTED_PASS",),
+    "REPLICATED": ("TESTED_PASS",),
+    "INDEPENDENTLY_REPRODUCED": ("HOMOLOGATED",),
+}
 
 EXPECTED_AGI_GO_SCHEMAS: tuple[str, ...] = (
     "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
@@ -171,6 +219,49 @@ EXPECTED_F0_BLOCKER_IDS: tuple[str, ...] = (
     "AGI-GO-B05",
 )
 EXPECTED_ALL_BLOCKER_IDS: tuple[str, ...] = tuple(f"AGI-GO-B{idx:02d}" for idx in range(1, 19))
+EXPECTED_POST_F0_PHASE_GATES: frozenset[str] = frozenset(
+    {"F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"}
+)
+EXPECTED_F0_BLOCKER_REQUIRED_ARTIFACTS: dict[str, tuple[str, ...]] = {
+    "AGI-GO-B01": (
+        "docs/ARKHE-AGI-GO-V0.1-BASELINE.md",
+        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
+    ),
+    "AGI-GO-B02": (
+        "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+        "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+        "docs/contracts/AOS-AUTH-001.schema.json",
+    ),
+    "AGI-GO-B03": (
+        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+        "docs/contracts/AOS-RESOURCE-001.schema.json",
+        "docs/contracts/AOS-AUTH-001.schema.json",
+    ),
+    "AGI-GO-B04": (
+        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+        "docs/contracts/AOS-EFFECT-001.schema.json",
+        "docs/contracts/AOS-RECOVERY-001.schema.json",
+    ),
+    "AGI-GO-B05": (
+        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
+        "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+        "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
+        "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
+        "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
+        "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
+        "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+        "docs/contracts/AOS-AUTH-001.schema.json",
+        "docs/contracts/AOS-EFFECT-001.schema.json",
+        "docs/contracts/AOS-RECOVERY-001.schema.json",
+        "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+        "docs/contracts/AOS-RESOURCE-001.schema.json",
+        "docs/contracts/AOS-MEM-001.schema.json",
+        "docs/contracts/AOS-PROVENANCE-001.schema.json",
+        "docs/contracts/AOS-EGRESS-001.schema.json",
+    ),
+}
 
 EXPECTED_BLOCKER_STATUS = "OPEN (BLOCKING)"
 EXPECTED_BLOCKER_EVIDENCE_STATUS = "NOT_COLLECTED"

@@ -1441,15 +1441,17 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert payload["status"] == "PASS"
     assert payload["verdict"] == "VERIFIED_WITHIN_DECLARED_SCOPE"
     assert payload["violations"] == []
-    assert len(payload["artifacts"]) == 10
+    assert len(payload["artifacts"]) == 11
     artifact_paths = {item["path"] for item in payload["artifacts"]}
     assert AI_ARCHITECTURE_REL_PATH.as_posix() in artifact_paths
     assert THREAT_MODEL_REL_PATH.as_posix() in artifact_paths
+    assert DIGITAL_BIOMARKERS_ARCH_REL_PATH.as_posix() in artifact_paths
     for item in payload["artifacts"]:
         assert item["sha256"].startswith("sha256:") and len(item["sha256"]) == 71
 
     assert payload["checks_summary"]["ai_architecture_doc"]["passed"] is True
     assert payload["checks_summary"]["threat_model_doc"]["passed"] is True
+    assert payload["checks_summary"]["digital_biomarkers_architecture_doc"]["passed"] is True
 
     locks = payload["epistemic_locks"]
     assert locks["ARCHITECTURE"] == "NOT_FROZEN"
@@ -1485,6 +1487,7 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
         POLICY_REL_PATH,
         COU_SCHEMA_REL_PATH,
         Path("docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json"),
+        DIGITAL_BIOMARKERS_ARCH_REL_PATH,
         Path("docs/contracts/ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1.json"),
         Path("docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md"),
         Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1.json"),

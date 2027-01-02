@@ -71,6 +71,7 @@ def _clone_arkhe_linux_contracts(tmp_path: Path) -> Path:
         VERIFIER.BOOT_RIM_SCHEMA_REL_PATH,
         VERIFIER.DNS_SCHEMA_REL_PATH,
         *VERIFIER.ADDITIONAL_DNS_SCHEMA_LOCKS.keys(),
+        VERIFIER.ASFC_SCHEMA_REL_PATH,
     ]
     for rel_path in rel_paths:
         dst = tmp_path / rel_path
@@ -392,6 +393,22 @@ def test_evaluate_boot_rim_state_rejects_replayed_nonce() -> None:
             "UPDATE_PIPELINE=NOT_IMPLEMENTED",
         ),
         (
+            Path("docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md"),
+            "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md"),
+            "FENCING != ROLLBACK",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md"),
+            "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md"),
+            "FENCING != ROLLBACK",
+        ),
+        (
             Path("docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md"),
             "EDGE_YOCTO_LAYERS=NOT_IMPLEMENTED",
         ),
@@ -623,6 +640,55 @@ def test_cli_check_locks_fails_on_state_json_lock_mutations_under_python_O(
         f"Remoção de {locks_field}.{lock_key} em {json_rel.as_posix()} deveria falhar --check-locks"
     )
     assert lock_key in proc_del.stderr
+
+
+def test_cli_check_locks_enforces_asfc_readonly_binding_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor sob python3 -O: mutações no vínculo ASFC-v0.1 ou em suas travas falham --check-locks."""
+    # 1. Mutar fencing_is_rollback=True na ponte JSON falha --check-locks
+    repo_fencing = _clone_arkhe_linux_contracts(tmp_path / "asfc_fencing")
+    bridge_path = repo_fencing / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_data = json.loads(bridge_path.read_text(encoding="utf-8"))
+    bridge_data["asfc_v01_readonly_binding"]["execution_fence_rules"]["fencing_is_rollback"] = True
+    bridge_path.write_text(json.dumps(bridge_data, indent=2), encoding="utf-8")
+    proc_fencing = _run_cli("--check-locks", "--repo-root", str(repo_fencing))
+    assert proc_fencing.returncode != 0
+    assert "fencing_is_rollback" in proc_fencing.stderr
+
+    # 2. Mutar unknown_effect_rule na ponte JSON falha --check-locks
+    repo_unknown = _clone_arkhe_linux_contracts(tmp_path / "asfc_unknown")
+    bridge_unknown_path = repo_unknown / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_unknown = json.loads(bridge_unknown_path.read_text(encoding="utf-8"))
+    bridge_unknown["asfc_v01_readonly_binding"]["effect_reconciliation_rules"][
+        "unknown_effect_rule"
+    ] = "EFFECT_STATE_UNKNOWN => PROCEED"
+    bridge_unknown_path.write_text(json.dumps(bridge_unknown, indent=2), encoding="utf-8")
+    proc_unknown = _run_cli("--check-locks", "--repo-root", str(repo_unknown))
+    assert proc_unknown.returncode != 0
+    assert "unknown_effect_rule" in proc_unknown.stderr
+
+    # 3. Mutar epistemic_locks no schema ASFC-v0.1 falha --check-locks
+    repo_schema = _clone_arkhe_linux_contracts(tmp_path / "asfc_schema_lock")
+    asfc_path = repo_schema / VERIFIER.ASFC_SCHEMA_REL_PATH
+    asfc_data = json.loads(asfc_path.read_text(encoding="utf-8"))
+    asfc_data["x-arkhe-contract"]["epistemic_locks"]["CROSS_CONTRACT_SEMANTIC_CONSISTENCY"] = (
+        "ESTABLISHED"
+    )
+    asfc_path.write_text(json.dumps(asfc_data, indent=2), encoding="utf-8")
+    proc_schema = _run_cli("--check-locks", "--repo-root", str(repo_schema))
+    assert proc_schema.returncode != 0
+    assert "CROSS_CONTRACT_SEMANTIC_CONSISTENCY" in proc_schema.stderr
+
+    # 4. Injetar promoção prematura ASFC no contrato Update/Recovery falha --check-locks
+    repo_promo = _clone_arkhe_linux_contracts(tmp_path / "asfc_promo")
+    upd_path = repo_promo / "docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md"
+    upd_path.write_text(
+        upd_path.read_text(encoding="utf-8")
+        + "\nCROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED\n",
+        encoding="utf-8",
+    )
+    proc_promo = _run_cli("--check-locks", "--repo-root", str(repo_promo))
+    assert proc_promo.returncode != 0
+    assert "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED" in proc_promo.stderr
 
 
 # ---------------------------------------------------------------------------

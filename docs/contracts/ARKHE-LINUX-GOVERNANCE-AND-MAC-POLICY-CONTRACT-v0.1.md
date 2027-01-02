@@ -8,7 +8,7 @@
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Substrato Alvo:** `ARKHE-LINUX` (`ARKHE-OS / LINUX-KERNEL-SUBSTRATE`)
 > - **Âncora de Árvore Unificada:** `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1` (`AK-PD-08` permanece `PENDING`, `ARKHE-MOD-02` `arkhe/lsm/`, `ARKHE-MOD-05` `arkhe/policy_hook/`, `ARKHE-MOD-07` `arkhe/containment/`, `ARKHE-MOD-10` `arkhe/ipc_guard/`)
-> - **Política sobre Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`
+> - **Política sobre Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` (incluindo vínculo *read-only* ao `ASFC-v0.1` — `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json`, Delta `RA-01.2`)
 > - **Travas Mecânicas e Epistêmicas Vigentes:**
 >   - `IMPLEMENTATION=NOT_AUTHORIZED`
 >   - `ARKHE_GOVERNANCE=NOT_IMPLEMENTED`
@@ -17,6 +17,8 @@
 >   - `PRODUCTION_CONFIG=NOT_GENERATED`
 >   - `TESTS=NOT_RUN`
 >   - `HOMOLOGATION=NOT_ESTABLISHED`
+>   - `CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED`
+>   - `FORMAL_VERIFICATION=NOT_PERFORMED`
 >   - `FREEZE=NOT_AUTHORIZED`
 
 ---
@@ -44,6 +46,8 @@ Toda operação que atravesse a fronteira `P7` ↔ `P8` ou produza efeito extern
 - **`CAPABILITY_INCREASE != AUTHORITY_INCREASE`:** identidade de agente, linhagem e atualizações cognitivas (`M07–M09`) nunca ampliam autoridade (`grants_external_authority = false`, `learning_update_grants_authority = false`, `capability_increase_equals_authority_increase = false` em `AGI-GO-IDENTITY-LINEAGE-001`).
 - **`verifier_identity != executor_identity`:** nenhum domínio executor em `P8` pode certificar ou concluir seus próprios efeitos no ledger `AOS-EFFECT-001`.
 - **`self_usage + descendants_allocated_sum <= allocated_budget`:** a delegação entre processos/agentes conserva linearmente o orçamento sem ampliação (`allow_delegation_budget_expansion = false`).
+- **`AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)` & Rejeição de `SNAPSHOT_ONLY` (`ASFC-v0.1`):** a serialização de autoridade por `(scope_id, authority_epoch)` (`ASFC-I01..I06`) admite exclusivamente `SHARED_AUTHORITY_ORDER`, `SOURCE_PREPARE_AND_FENCE` e `AUTHORITY_INGESTION_ORDER` (com trava `REVOCATION_EFFECTIVE_FOR_ARKHE = AUTHORITY_EVENT_ADMISSION != GLOBAL_IMMEDIATE_REVOCATION`), rejeitando `SNAPSHOT_ONLY` em modo *fail-closed* com `REVOCATION_COVERAGE_NOT_ESTABLISHED` (`ASFC-I07`).
+- **`FENCING != ROLLBACK` & `EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE` (`ASFC-v0.1`):** o `ExecutionFence` no recurso alvo impõe `TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT` e `ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)` sem jamais equivaler a rollback (`ASFC-I09`, `ASFC-I10`); efeitos em `EFFECT_STATE_UNKNOWN` entram obrigatoriamente em `QUARANTINE_OR_RECONCILE` com proibição absoluta de retry automático ou cego (`ASFC-I08`, `ASFC-I11`).
 
 ### 1.3 Travas Obrigatórias e Proibições Absolutas
 
@@ -69,9 +73,9 @@ Toda operação que atravesse a fronteira `P7` ↔ `P8` ou produza efeito extern
 | `ALGM-I02` | **Segregação estrita da fronteira `P7` ↔ `P8`** | O plano `P7` (*Memória e Contexto*: `M19–M21`) nunca invoca ferramentas nem abre sockets de egresso diretamente no plano `P8` (*Ferramentas e Conectividade*: `M22–M24`); todo cruzamento exige sanitização (`M21`), validação de schema de argumentos (`M23`), `AOS-AUTH-001` e mediação MAC/IPC. | `AGI-GO-DURABLE-EXECUTION-001`, `AOS-AUTH-001` |
 | `ALGM-I03` | **Modo *enforcing* estrito (*default-deny*)** | Proibição absoluta de domínios `permissive`, `unconfined`, perfis `complain` ou regras curinga irrestritas em qualquer domínio `arkhe_*` de produção. | `AK-PD-08`, `KDOC-05` |
 | `ALGM-I04` | **Empilhamento LSM determinístico e preservação de `AK-PD-08`** | `arkhe/lsm/` (`ARKHE-MOD-02`) empilha sobre `security/` com `Lockdown`, `Yama`, `Landlock` e o LSM base (`SELinux` ou `AppArmor`, mantido `PENDING` em `AK-PD-08`), operando por interseção estrita (*fail-closed* se qualquer LSM negar). | `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1` (`AK-PD-08`), `KDOC-09` |
-| `ALGM-I05` | **Paridade fechada de decisões `AOS-AUTH-001`** | A fronteira admite exclusivamente o enum fechado `["ALLOW", "DENY", "REQUIRES_HUMAN_APPROVAL", "INDETERMINATE", "POLICY_UNAVAILABLE"]`; qualquer decisão distinta de `ALLOW` exige `denial_reason` e bloqueia despacho. | `AOS-AUTH-001` |
-| `ALGM-I06` | **Paridade fechada de efeitos e verificação independente** | Efeitos disparados por `P8` obedecem aos 16 estados `EffectState` de `AOS-EFFECT-001`, exigem `INTENT_DURABLE` pré-despacho, impõem `verifier_identity != executor_identity` em domínios MAC disjuntos e proíbem `ACKNOWLEDGED -> COMPLETED` e `UNCONFIRMED -> COMPLETED` sem nova evidência independente. | `AOS-EFFECT-001` |
-| `ALGM-I07` | **Paridade de recuperação sem *retry* cego** | Contenção MAC ou falha de despacho submete-se integralmente a `AOS-RECOVERY-001` (`15` estados `OsState`, `9` estágios `R0_FREEZE_DISPATCH..R8_RELEASE_OR_HALT`, `C1–C11`, `F1–F7`, `blind_retry_attempted = false` e `PARTIAL != FAILED`). | `AOS-RECOVERY-001` |
+| `ALGM-I05` | **Paridade fechada de decisões `AOS-AUTH-001`** | A fronteira admite exclusivamente o enum fechado `["ALLOW", "DENY", "REQUIRES_HUMAN_APPROVAL", "INDETERMINATE", "POLICY_UNAVAILABLE"]`; qualquer decisão distinta de `ALLOW` exige `denial_reason` e bloqueia despacho, respeitando `AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)` e rejeição *fail-closed* de `SNAPSHOT_ONLY` (`REVOCATION_COVERAGE_NOT_ESTABLISHED`). | `AOS-AUTH-001`, `ASFC-v0.1` |
+| `ALGM-I06` | **Paridade fechada de efeitos e verificação independente** | Efeitos disparados por `P8` obedecem aos 16 estados `EffectState` de `AOS-EFFECT-001`, exigem `INTENT_DURABLE` pré-despacho, impõem `verifier_identity != executor_identity` em domínios MAC disjuntos, aplicam `ExecutionFence` (`TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT`, `FENCING != ROLLBACK`) e proíbem `ACKNOWLEDGED -> COMPLETED` e `UNCONFIRMED -> COMPLETED` sem nova evidência independente. | `AOS-EFFECT-001`, `ASFC-v0.1` |
+| `ALGM-I07` | **Paridade de recuperação sem *retry* cego** | Contenção MAC ou falha de despacho submete-se integralmente a `AOS-RECOVERY-001` (`15` estados `OsState`, `9` estágios `R0_FREEZE_DISPATCH..R8_RELEASE_OR_HALT`, `C1–C11`, `F1–F7`, `blind_retry_attempted = false` e `PARTIAL != FAILED`) e ao vínculo *read-only* de `ASFC-v0.1` (`EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE`, `FENCING != ROLLBACK`). | `AOS-RECOVERY-001`, `ASFC-v0.1` |
 | `ALGM-I08` | **Identidade, linhagem e confinamento de quarentena** | O domínio MAC de execução vincula-se à linhagem imutável de `AGI-GO-IDENTITY-LINEAGE-001` (`delegation_depth <= 8`), preservando `grants_external_authority = false`, `learning_update_grants_authority = false`, `capability_increase_equals_authority_increase = false` e bloqueando qualquer auto-saída de `QUARANTINED` (`cognitive_self_exit_allowed = false`). | `AGI-GO-IDENTITY-LINEAGE-001`, `AOS-IDENTITY-BINDING-001` |
 | `ALGM-I09` | **Conservação de orçamento e isolamento entre agentes** | Domínios MAC acoplam-se a `cgroups v2` (`arkhe/resource_guard/`) e `sandbox_profile` (`FIRECRACKER_MICROVM`, `LANDLOCK_SECCOMP`, `GVISOR_SANDBOX`, `STRICT_PROCESS_NAMESPACE`), impondo `allow_shared_mutable_memory = false`, `allow_implicit_storage_sharing = false`, `allow_delegation_budget_expansion = false` e `CONTAINMENT_REQUEST` *fail-closed* no estouro. | `AGI-GO-RESOURCE-GOVERNANCE-001`, `AOS-RESOURCE-001` |
 | `ALGM-I10` | **Egresso *default-deny* e contenção de rede** | Somente `arkhe_p8_egress_proxy_t` (`M24`) media tráfego de saída sob política *default-deny*; sob anomalia, `AOS-NET-CONTAINMENT-001` aciona `ISOLATE_PEER`, `QUORUM_HOLD` ou `AIRGAP_LOCKDOWN` com `triggers_fail_closed_hold = true` e `allows_direct_operational_return = false`. | `AOS-NET-CONTAINMENT-001`, `ARKHE-MOD-07` |
@@ -157,9 +161,9 @@ Em `docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md`, a decisão de p
 
 ---
 
-## 5. Paridade *Read-Only* com os Schemas Canônicos `AOS-*` e `AGI-GO-*`
+## 5. Paridade *Read-Only* com os Schemas Canônicos `AOS-*`, `ASFC-v0.1` e `AGI-GO-*`
 
-Este contrato e sua suíte consumidora (`tests/test_arkhe_linux_governance_mac_parity.py`) validam em modo estritamente *read-only* (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`) a paridade com os **9 schemas canônicos** existentes em `docs/contracts/`:
+Este contrato e sua suíte consumidora (`tests/test_arkhe_linux_governance_mac_parity.py`) validam em modo estritamente *read-only* (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`) a paridade com os **10 schemas canônicos** existentes em `docs/contracts/`:
 
 <!-- BEGIN: CANONICAL-SCHEMA-PARITY -->
 | Contrato Canônico | Caminho do Schema (*Read-Only*) | `$id` Canônico Imutável | Invariantes e Enums Fechados Verificados em Paridade |
@@ -173,6 +177,7 @@ Este contrato e sua suíte consumidora (`tests/test_arkhe_linux_governance_mac_p
 | `AGI-GO-IDENTITY-LINEAGE-001` | `docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json` | `https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json` | `12` estados de ciclo de vida (`DECLARED..RETIRED`), `grants_external_authority = false`, `learning_update_grants_authority = false`, `capability_increase_equals_authority_increase = false`, `QUARANTINED` com `cognitive_self_exit_allowed = false`, `delegation_depth <= 8`. |
 | `AGI-GO-RESOURCE-GOVERNANCE-001` | `docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json` | `https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json` | `self_usage + descendants_allocated_sum <= allocated_budget`, `4` perfis `sandbox_profile` (`FIRECRACKER_MICROVM`, `LANDLOCK_SECCOMP`, `GVISOR_SANDBOX`, `STRICT_PROCESS_NAMESPACE`), `allow_shared_mutable_memory = false`, `allow_implicit_storage_sharing = false`, `on_budget_exceeded` (`CONTAINMENT_REQUEST`, `fail_closed = true`). |
 | `AGI-GO-DURABLE-EXECUTION-001` | `docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json` | `https://arkhe.computer/schemas/aos/v1/AGI-GO-DURABLE-EXECUTION-001.schema.json` | `18` contratos lógicos canônicos (`AGENT_CREATE..REPRODUCTION_PACKAGE`), envelope de `14` campos (`transport_independent = true`), `10` estados de falha, `10` estados de tarefa, `13` estados externos mapeados aos `16` `EffectState` de `AOS-EFFECT-001`, `epistemic_status = SPECIFIED`, `implementation_lock = NOT_AUTHORIZED`. |
+| `ASFC-v0.1` | `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | Delta `RA-01.2`; `AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)` (`ASFC-I01..I06`); modelos aceitos (`SHARED_AUTHORITY_ORDER`, `SOURCE_PREPARE_AND_FENCE`, `AUTHORITY_INGESTION_ORDER`) e rejeição *fail-closed* de `SNAPSHOT_ONLY` (`REVOCATION_COVERAGE_NOT_ESTABLISHED`); `ExecutionFence` (`TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT`, `ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)`, `FENCING != ROLLBACK`); `EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE` sem retry automático/cego (`ASFC-I08`, `ASFC-I11`); travas `CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED`, `FORMAL_VERIFICATION=NOT_PERFORMED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`. |
 <!-- END: CANONICAL-SCHEMA-PARITY -->
 
 ---
@@ -217,7 +222,7 @@ Este contrato e sua suíte consumidora (`tests/test_arkhe_linux_governance_mac_p
 
 ### 6.3 Verificação Consumidora *Fail-Closed* (PR 1)
 
-Este contrato normativo e sua paridade *read-only* com os 9 schemas canônicos `AOS-*` e `AGI-GO-*` são protegidos pela suíte executável:
+Este contrato normativo e sua paridade *read-only* com os 10 schemas canônicos `AOS-*`, `ASFC-v0.1` e `AGI-GO-*` são protegidos pela suíte executável:
 
 - `tests/test_arkhe_linux_governance_mac_parity.py::test_arkhe_linux_governance_mac_contract_and_schema_parity`
 

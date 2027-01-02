@@ -43,8 +43,15 @@ REQUIRED_LOCK_AND_HEADER_TOKENS: tuple[str, ...] = (
     "PRODUCTION_CONFIG=NOT_GENERATED",
     "TESTS=NOT_RUN",
     "HOMOLOGATION=NOT_ESTABLISHED",
+    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED",
+    "FORMAL_VERIFICATION=NOT_PERFORMED",
     "FREEZE=NOT_AUTHORIZED",
     "arkhe-linux-governance-mac-bridge-v0.1.json",
+    "ASFC-v0.1",
+    "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)",
+    "REVOCATION_COVERAGE_NOT_ESTABLISHED",
+    "FENCING != ROLLBACK",
+    "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
     "MAC_ALLOW ∧ AOS_AUTH_ALLOW",
     "IDENTITY != AUTHORITY",
     "CAPABILITY_INCREASE != AUTHORITY_INCREASE",
@@ -60,6 +67,8 @@ FORBIDDEN_CLAIM_TOKENS: tuple[str, ...] = (
     "PRODUCTION_CONFIG=GENERATED",
     "TESTS=PASSED",
     "HOMOLOGATION=ESTABLISHED",
+    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED",
+    "FORMAL_VERIFICATION=PERFORMED",
     "FREEZE=AUTHORIZED",
 )
 
@@ -101,6 +110,10 @@ CANONICAL_SCHEMA_SPECS: tuple[tuple[str, str], ...] = (
         "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
     ),
     ("AGI-GO-DURABLE-EXECUTION-001", "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json"),
+    (
+        "ASFC-v0.1",
+        "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+    ),
 )
 
 
@@ -514,6 +527,48 @@ def validate_readonly_schema_parity(repo_root: Path, contract_content: str) -> N
             "AGI-GO-DURABLE-EXECUTION-001 deve manter implementation_lock='NOT_AUTHORIZED'"
         )
 
+    # 10. ASFC-v0.1 (Delta RA-01.2 — serialização de autoridade, ExecutionFence e EFFECT_STATE_UNKNOWN)
+    asfc = loaded_schemas["ASFC-v0.1"]
+    asfc_meta = asfc["x-arkhe-contract"]
+    if asfc_meta.get("delta_id") != "RA-01.2":
+        errors.append("ASFC-v0.1 deve manter delta_id='RA-01.2'")
+    for model_id in asfc_meta["accepted_revocation_models"]:
+        if model_id not in contract_content:
+            errors.append(
+                f"modelo de revogação aceito de ASFC-v0.1 ausente no contrato: {model_id}"
+            )
+    if asfc_meta["rejected_revocation_models"].get("SNAPSHOT_ONLY") != (
+        "REVOCATION_COVERAGE_NOT_ESTABLISHED"
+    ):
+        errors.append(
+            "ASFC-v0.1 deve rejeitar SNAPSHOT_ONLY com REVOCATION_COVERAGE_NOT_ESTABLISHED"
+        )
+    fence_props = asfc["$defs"]["ExecutionFence"]["properties"]
+    if fence_props["fencing_is_rollback"]["const"] is not False:
+        errors.append("ASFC-v0.1 deve manter ExecutionFence.fencing_is_rollback const=false")
+    if fence_props["fencing_semantics_lock"]["const"] != "FENCING != ROLLBACK":
+        errors.append("ASFC-v0.1 deve manter fencing_semantics_lock='FENCING != ROLLBACK'")
+    rec_props = asfc["$defs"]["EffectReconciliation"]["properties"]
+    if rec_props["unknown_effect_rule"]["const"] != (
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE"
+    ):
+        errors.append(
+            "ASFC-v0.1 deve manter unknown_effect_rule='EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE'"
+        )
+    if rec_props["blind_retry_prohibited"]["const"] is not True:
+        errors.append(
+            "ASFC-v0.1 deve manter EffectReconciliation.blind_retry_prohibited const=true"
+        )
+    expected_asfc_locks = {
+        "epistemic_status": "SPECIFIED_DRAFT",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+        "FORMAL_VERIFICATION": "NOT_PERFORMED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "FREEZE": "NOT_AUTHORIZED",
+    }
+    if asfc_meta.get("epistemic_locks") != expected_asfc_locks:
+        errors.append("travas epistêmicas de ASFC-v0.1 divergiram do contrato esperado")
+
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(
@@ -599,6 +654,12 @@ def test_fails_closed_when_contract_empty(tmp_path: Path) -> None:
         "ALGM-B10",
         "ALGM-T01",
         "ALGM-T12",
+        "ASFC-v0.1",
+        "REVOCATION_COVERAGE_NOT_ESTABLISHED",
+        "FENCING != ROLLBACK",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED",
+        "FORMAL_VERIFICATION=NOT_PERFORMED",
     ],
 )
 def test_fails_closed_when_critical_token_tampered(tmp_path: Path, critical_token: str) -> None:
@@ -714,6 +775,10 @@ CANONICAL_SCHEMA_PATHS: dict[str, tuple[str, Path]] = {
     "AOS-IDENTITY-BINDING-001": (
         "dHi93Ie89Sc",
         Path("docs/contracts/AOS-IDENTITY-BINDING-001.schema.json"),
+    ),
+    "ASFC-v0.1": (
+        "dHi93Ie89Sc",
+        Path("docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"),
     ),
     "AGI-GO-IDENTITY-LINEAGE-001": (
         "Zxm3ID9Ng70",
@@ -1280,6 +1345,93 @@ def validate_mac_policy_and_containment(bridge: dict[str, Any]) -> None:
             )
 
 
+def validate_asfc_v01_readonly_binding(
+    bridge: dict[str, Any],
+    schemas: dict[str, dict[str, Any]],
+) -> None:
+    """Valida vínculo estritamente read-only da ponte JSON com ASFC-v0.1 (Delta RA-01.2)."""
+    asfc_schema = schemas["ASFC-v0.1"]
+    asfc_meta = asfc_schema["x-arkhe-contract"]
+    binding = bridge.get("asfc_v01_readonly_binding")
+    if not isinstance(binding, dict):
+        raise ValueError("FAIL_CLOSED: seção asfc_v01_readonly_binding ausente na ponte JSON")
+
+    if binding.get("target_contract") != asfc_meta["contract_id"]:
+        raise ValueError("FAIL_CLOSED: target_contract diverge de ASFC-v0.1")
+    if binding.get("short_id") != asfc_meta["short_id"]:
+        raise ValueError("FAIL_CLOSED: short_id diverge de ASFC-v0.1")
+    if binding.get("delta_id") != asfc_meta["delta_id"]:
+        raise ValueError("FAIL_CLOSED: delta_id diverge de ASFC-v0.1")
+    if binding.get("target_schema_id") != asfc_schema["$id"]:
+        raise ValueError("FAIL_CLOSED: target_schema_id diverge do $id de ASFC-v0.1")
+    if binding.get("access_mode") != "READ_ONLY":
+        raise ValueError("FAIL_CLOSED: access_mode de ASFC-v0.1 deve ser READ_ONLY")
+    if binding.get("mutation_policy") != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS":
+        raise ValueError("FAIL_CLOSED: mutation_policy de ASFC-v0.1 deve proibir mutação")
+    if binding.get("canonical_asfc_schema_mutated") is not False:
+        raise ValueError("FAIL_CLOSED: canonical_asfc_schema_mutated deve ser False")
+    if binding.get("gate_g0_mutation_allowed") is not False:
+        raise ValueError("FAIL_CLOSED: gate_g0_mutation_allowed deve ser False")
+    if (
+        binding.get("authority_state_machine")
+        != "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)"
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: authority_state_machine diverge de AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)"
+        )
+
+    expected_invs = [f"ASFC-I{i:02d}" for i in range(1, 12)]
+    if binding.get("bound_invariants") != expected_invs:
+        raise ValueError("FAIL_CLOSED: bound_invariants deve cobrir ASFC-I01..ASFC-I11")
+
+    if binding.get("accepted_revocation_models") != asfc_meta["accepted_revocation_models"]:
+        raise ValueError("FAIL_CLOSED: accepted_revocation_models diverge de ASFC-v0.1")
+    if "SNAPSHOT_ONLY" in binding.get("accepted_revocation_models", []):
+        raise ValueError(
+            "FAIL_CLOSED: SNAPSHOT_ONLY nunca pode constar em accepted_revocation_models"
+        )
+    if binding.get("rejected_revocation_models") != asfc_meta["rejected_revocation_models"]:
+        raise ValueError("FAIL_CLOSED: rejected_revocation_models diverge de ASFC-v0.1")
+
+    rev_sem_lock = asfc_schema["$defs"]["RevocationEffectivenessSemantics"]["properties"][
+        "semantic_lock"
+    ]["const"]
+    if binding.get("authority_ingestion_order_semantic_lock") != rev_sem_lock:
+        raise ValueError(
+            "FAIL_CLOSED: authority_ingestion_order_semantic_lock diverge de ASFC-v0.1"
+        )
+
+    fence_props = asfc_schema["$defs"]["ExecutionFence"]["properties"]
+    fence_rules = binding.get("execution_fence_rules", {})
+    if fence_rules.get("stale_token_rule") != fence_props["stale_token_rule"]["const"]:
+        raise ValueError("FAIL_CLOSED: stale_token_rule diverge de ASFC-v0.1")
+    if (
+        fence_rules.get("monotonic_generation_rule")
+        != fence_props["monotonic_generation_rule"]["const"]
+    ):
+        raise ValueError("FAIL_CLOSED: monotonic_generation_rule diverge de ASFC-v0.1")
+    if fence_rules.get("fencing_is_rollback") is not fence_props["fencing_is_rollback"]["const"]:
+        raise ValueError("FAIL_CLOSED: fencing_is_rollback deve ser False (FENCING != ROLLBACK)")
+    if fence_rules.get("fencing_semantics_lock") != fence_props["fencing_semantics_lock"]["const"]:
+        raise ValueError("FAIL_CLOSED: fencing_semantics_lock deve ser 'FENCING != ROLLBACK'")
+
+    rec_props = asfc_schema["$defs"]["EffectReconciliation"]["properties"]
+    rec_rules = binding.get("effect_reconciliation_rules", {})
+    if rec_rules.get("unknown_effect_rule") != rec_props["unknown_effect_rule"]["const"]:
+        raise ValueError(
+            "FAIL_CLOSED: unknown_effect_rule deve ser 'EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE'"
+        )
+    if rec_rules.get("automatic_retry_allowed_on_unknown") is not False:
+        raise ValueError("FAIL_CLOSED: automatic_retry_allowed_on_unknown deve ser False")
+    if rec_rules.get("blind_retry_prohibited") is not rec_props["blind_retry_prohibited"]["const"]:
+        raise ValueError("FAIL_CLOSED: blind_retry_prohibited deve ser True")
+
+    if binding.get("epistemic_locks") != asfc_meta["epistemic_locks"]:
+        raise ValueError(
+            "FAIL_CLOSED: epistemic_locks de asfc_v01_readonly_binding diverge de ASFC-v0.1"
+        )
+
+
 def validate_bridge_map(
     bridge: dict[str, Any],
     schemas: dict[str, dict[str, Any]],
@@ -1292,6 +1444,7 @@ def validate_bridge_map(
     validate_auth_verdicts_and_revocation(bridge, schemas)
     validate_p8_agi_go_boundary(bridge, schemas)
     validate_mac_policy_and_containment(bridge)
+    validate_asfc_v01_readonly_binding(bridge, schemas)
 
 
 # ---------------------------------------------------------------------------
@@ -1441,6 +1594,44 @@ def test_weakening_budget_conservation_or_verifier_separation_fails_closed() -> 
     ] = "verifier_identity == executor_identity"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_bridge_map(mutated_verifier, schemas, kernel_doc)
+
+
+def test_asfc_v01_readonly_binding_mutations_fail_closed() -> None:
+    """Mutar qualquer regra ASFC-v0.1 (SNAPSHOT_ONLY, FENCING != ROLLBACK, EFFECT_STATE_UNKNOWN) falha fechado."""
+    schemas = load_canonical_schemas()
+    kernel_doc = load_kernel_source_tree_doc()
+
+    # 1. Aceitar SNAPSHOT_ONLY deve falhar fechado
+    mutated_snapshot = copy.deepcopy(load_bridge_map())
+    mutated_snapshot["asfc_v01_readonly_binding"]["accepted_revocation_models"].append(
+        "SNAPSHOT_ONLY"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_map(mutated_snapshot, schemas, kernel_doc)
+
+    # 2. Equiparar fencing a rollback deve falhar fechado
+    mutated_fencing = copy.deepcopy(load_bridge_map())
+    mutated_fencing["asfc_v01_readonly_binding"]["execution_fence_rules"]["fencing_is_rollback"] = (
+        True
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_map(mutated_fencing, schemas, kernel_doc)
+
+    # 3. Permitir retry automático em EFFECT_STATE_UNKNOWN deve falhar fechado
+    mutated_retry = copy.deepcopy(load_bridge_map())
+    mutated_retry["asfc_v01_readonly_binding"]["effect_reconciliation_rules"][
+        "automatic_retry_allowed_on_unknown"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_map(mutated_retry, schemas, kernel_doc)
+
+    # 4. Promover trava epistêmica ASFC-v0.1 deve falhar fechado
+    mutated_lock = copy.deepcopy(load_bridge_map())
+    mutated_lock["asfc_v01_readonly_binding"]["epistemic_locks"][
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY"
+    ] = "ESTABLISHED"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_map(mutated_lock, schemas, kernel_doc)
 
 
 PUBLISHED_KDOC_BLOCKER_CONTRACTS: dict[str, tuple[str, Path]] = {

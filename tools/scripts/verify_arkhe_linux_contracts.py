@@ -56,6 +56,17 @@ DNS_INVENTORY_SCHEMA_REL_PATH = Path(
 DNS_EGRESS_SCHEMA_REL_PATH = Path(
     "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"
 )
+ASFC_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+)
+ASFC_SCHEMA_REQUIRED_LOCKS: dict[str, str] = {
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+    "FORMAL_VERIFICATION": "NOT_PERFORMED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
+GOVERNANCE_MAC_BRIDGE_REL_PATH = Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json")
 BOOT_RIM_SCHEMA_REQUIRED_LOCKS: dict[str, str] = {
     "PCR_PROFILE": "SPECIFIED_DRAFT",
     "TPM_PROFILE": "NOT_FROZEN",
@@ -159,6 +170,12 @@ ARKHE_LINUX_LOCK_CONTRACTS: dict[Path, tuple[str, ...]] = {
     Path("docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md"): (
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
+        "ASFC-v0.1",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "FENCING != ROLLBACK",
+        "REVOCATION_COVERAGE_NOT_ESTABLISHED",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED",
+        "FORMAL_VERIFICATION=NOT_PERFORMED",
     ),
     Path("docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md"): (
         "KEY_CEREMONY=NOT_EXECUTED",
@@ -178,6 +195,11 @@ ARKHE_LINUX_LOCK_CONTRACTS: dict[Path, tuple[str, ...]] = {
         "RECOVERY=NOT_IMPLEMENTED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
+        "ASFC-v0.1",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "FENCING != ROLLBACK",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED",
+        "FORMAL_VERIFICATION=NOT_PERFORMED",
     ),
     Path("docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md"): (
         "EDGE_YOCTO_LAYERS=NOT_IMPLEMENTED",
@@ -277,6 +299,8 @@ FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "TRUST_ANCHORS=SELECTED",
     "UKI_PROFILE=FROZEN",
     "UKI_PROFILE=PROPOSED",
+    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED",
+    "FORMAL_VERIFICATION=PERFORMED",
 )
 
 ALL_37_VALIDATION_TEST_IDS: tuple[str, ...] = tuple(
@@ -459,10 +483,109 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
                     f"({locks_field}.{lock_key}): esperado {expected_val!r}, obtido {actual_val!r}"
                 )
 
+    def _validate_bridge_asfc_binding(json_rel: Path) -> None:
+        json_path = repo_root / json_rel
+        try:
+            payload = load_strict_json_object(json_path)
+        except VerificationError as exc:
+            errors.append(str(exc))
+            return
+        binding = payload.get("asfc_v01_readonly_binding")
+        if not isinstance(binding, dict):
+            errors.append(
+                f"bloco asfc_v01_readonly_binding ausente ou inválido em {json_rel.as_posix()}"
+            )
+            return
+
+        expected_top = {
+            "short_id": "ASFC-v0.1",
+            "delta_id": "RA-01.2",
+            "access_mode": "READ_ONLY",
+            "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+            "canonical_asfc_schema_mutated": False,
+            "gate_g0_mutation_allowed": False,
+        }
+        for key, expected_val in expected_top.items():
+            actual_val = binding.get(key)
+            if actual_val != expected_val or type(actual_val) is not type(expected_val):
+                errors.append(
+                    f"trava ASFC-v0.1 divergente em {json_rel.as_posix()} "
+                    f"(asfc_v01_readonly_binding.{key}): esperado {expected_val!r}, "
+                    f"obtido {actual_val!r}"
+                )
+
+        fence_rules = binding.get("execution_fence_rules")
+        if not isinstance(fence_rules, dict):
+            errors.append(
+                f"bloco execution_fence_rules ausente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding)"
+            )
+        else:
+            if fence_rules.get("fencing_is_rollback") is not False:
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(execution_fence_rules.fencing_is_rollback deve ser False)"
+                )
+            if fence_rules.get("fencing_semantics_lock") != "FENCING != ROLLBACK":
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(execution_fence_rules.fencing_semantics_lock deve ser 'FENCING != ROLLBACK')"
+                )
+
+        rec_rules = binding.get("effect_reconciliation_rules")
+        if not isinstance(rec_rules, dict):
+            errors.append(
+                f"bloco effect_reconciliation_rules ausente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding)"
+            )
+        else:
+            if (
+                rec_rules.get("unknown_effect_rule")
+                != "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE"
+            ):
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(effect_reconciliation_rules.unknown_effect_rule deve ser "
+                    "'EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE')"
+                )
+            if rec_rules.get("automatic_retry_allowed_on_unknown") is not False:
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(effect_reconciliation_rules.automatic_retry_allowed_on_unknown deve ser False)"
+                )
+            if rec_rules.get("blind_retry_prohibited") is not True:
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(effect_reconciliation_rules.blind_retry_prohibited deve ser True)"
+                )
+
+        asfc_locks = binding.get("epistemic_locks")
+        if not isinstance(asfc_locks, dict):
+            errors.append(
+                f"bloco epistemic_locks ausente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding)"
+            )
+        else:
+            for lock_key, expected_val in ASFC_SCHEMA_REQUIRED_LOCKS.items():
+                actual_val = asfc_locks.get(lock_key)
+                if actual_val != expected_val:
+                    errors.append(
+                        f"trava epistêmica ASFC-v0.1 divergente em {json_rel.as_posix()} "
+                        f"(asfc_v01_readonly_binding.epistemic_locks.{lock_key}): "
+                        f"esperado {expected_val!r}, obtido {actual_val!r}"
+                    )
+
     checked_state_jsons: list[str] = []
     for state_json_rel, (locks_field, expected_locks) in ARKHE_LINUX_STATE_JSON_LOCKS.items():
         checked_state_jsons.append(state_json_rel.as_posix())
         _validate_state_json_locks(state_json_rel, locks_field, expected_locks)
+
+    _validate_bridge_asfc_binding(GOVERNANCE_MAC_BRIDGE_REL_PATH)
+    _validate_schema_locks(
+        ASFC_SCHEMA_REL_PATH,
+        ASFC_SCHEMA_REQUIRED_LOCKS,
+        locks_field="epistemic_locks",
+    )
 
     if (repo_root / BOOT_RIM_SCHEMA_REL_PATH).is_file():
         _validate_schema_locks(
@@ -1621,6 +1744,8 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         "TRUST_ANCHORS=SELECTED",
         "UKI_PROFILE=FROZEN",
         "UKI_PROFILE=PROPOSED",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED",
+        "FORMAL_VERIFICATION=PERFORMED",
     ):
         tok_errors = validate_contract_locks_text(
             "synthetic-key-ceremony.md",
@@ -1631,6 +1756,20 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
             bool(tok_errors),
             f"token proibido {forbidden_tok} deveria produzir erro",
         )
+    missing_asfc_errors = validate_contract_locks_text(
+        "synthetic-update-recovery.md",
+        "UPDATE_PIPELINE=NOT_IMPLEMENTED\nRECOVERY=NOT_IMPLEMENTED\n"
+        "IMPLEMENTATION=NOT_AUTHORIZED\nFREEZE=NOT_AUTHORIZED\n",
+        (
+            "ASFC-v0.1",
+            "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+            "FENCING != ROLLBACK",
+        ),
+    )
+    _require_condition(
+        bool(missing_asfc_errors),
+        "ausência das travas ASFC-v0.1 (EFFECT_STATE_UNKNOWN/FENCING != ROLLBACK) deveria produzir erro",
+    )
     executed_checks.append("locks_negative_in_memory")
 
     return {

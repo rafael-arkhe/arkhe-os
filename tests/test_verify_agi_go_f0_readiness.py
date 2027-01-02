@@ -427,6 +427,12 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             doc["x-aos-contract"]["logical_contracts"] = []
             schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
+        def mutate_schema_logical_contracts_unregistered_entry(tmp_root: Path) -> None:
+            schema_path = tmp_root / "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json"
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["logical_contracts"].append("UNREGISTERED_CONTRACT")
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
         def mutate_schema_x_aos_substrate_drift(tmp_root: Path) -> None:
             schema_a = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[0]
             doc_a = json.loads(schema_a.read_text(encoding="utf-8"))
@@ -502,6 +508,12 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                 mutate_schema_logical_contracts_empty_list,
                 "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
                 "logical_contracts",
+            ),
+            (
+                "schema_logical_contracts_unregistered_entry",
+                mutate_schema_logical_contracts_unregistered_entry,
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                "UNREGISTERED_CONTRACT",
             ),
             (
                 "schema_x_aos_substrate_drift",

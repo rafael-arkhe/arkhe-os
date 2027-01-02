@@ -2619,30 +2619,31 @@ def verify_cose_sign1_envelope(
 
 
 def loads_strict_json_object(
-    raw: str,
+    raw_text: str,
     *,
     invariant_id: str,
-    error_code: str,
+    source_label: str = "<json>",
+    error_code: str | None = None,
 ) -> dict[str, Any]:
-    """Carrega objeto JSON estrito (AACA/F0.1) rejeitando chaves duplicadas, colisão NFC e NaN/Infinity."""
+    """Interpreta objeto JSON estrito (AACA/F0.1) rejeitando chaves duplicadas, colisões Unicode NFC e NaN/Infinity."""
 
-    def _reject_duplicate_or_nfc_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    def _reject_duplicate_or_nfc_colliding_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         obj: dict[str, Any] = {}
         seen_nfc: dict[str, str] = {}
         for key, value in pairs:
-            nfc_key = unicodedata.normalize("NFC", key)
-            if nfc_key in seen_nfc:
-                existing = seen_nfc[nfc_key]
-                if existing == key:
-                    raise LayerCRejectionError(
-                        invariant_id,
-                        error_code,
-                        f"Chave JSON duplicada rejeitada fail-closed: {key!r}.",
-                    )
+            if key in obj:
                 raise LayerCRejectionError(
                     invariant_id,
-                    error_code,
-                    f"Colisão Unicode NFC de chave JSON rejeitada fail-closed: {existing!r} vs {key!r}.",
+                    error_code or "ERR_JSON_DUPLICATE_KEY",
+                    f"Chave JSON duplicada {key!r} detectada em {source_label}.",
+                )
+            nfc_key = unicodedata.normalize("NFC", key)
+            if nfc_key in seen_nfc:
+                raise LayerCRejectionError(
+                    invariant_id,
+                    error_code or "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+                    f"Colisão Unicode NFC entre chaves JSON {seen_nfc[nfc_key]!r} e {key!r} "
+                    f"(forma NFC {nfc_key!r}) em {source_label}.",
                 )
             seen_nfc[nfc_key] = key
             obj[key] = value
@@ -2651,28 +2652,28 @@ def loads_strict_json_object(
     def _reject_non_finite_constant(token: str) -> Any:
         raise LayerCRejectionError(
             invariant_id,
-            error_code,
-            f"Constante numérica JSON não finita rejeitada fail-closed: {token!r}.",
+            error_code or "ERR_JSON_NON_FINITE_CONSTANT",
+            f"Constante numérica JSON não finita {token!r} proibida em {source_label}.",
         )
 
     try:
         parsed = json.loads(
-            raw,
-            object_pairs_hook=_reject_duplicate_or_nfc_keys,
+            raw_text,
+            object_pairs_hook=_reject_duplicate_or_nfc_colliding_keys,
             parse_constant=_reject_non_finite_constant,
         )
     except json.JSONDecodeError as exc:
         raise LayerCRejectionError(
             invariant_id,
-            error_code,
-            f"JSON malformado rejeitado fail-closed: {exc.msg} (linha {exc.lineno}, coluna {exc.colno}).",
+            error_code or "ERR_JSON_INVALID_SYNTAX",
+            f"JSON inválido em {source_label}: {exc}.",
         ) from exc
 
     if not isinstance(parsed, dict):
         raise LayerCRejectionError(
             invariant_id,
-            error_code,
-            f"Raiz JSON deve ser um objeto (dict), recebido {type(parsed).__name__}.",
+            error_code or "ERR_JSON_ROOT_NOT_OBJECT",
+            f"Raiz JSON deve ser um objeto em {source_label}.",
         )
     return parsed
 
@@ -2693,7 +2694,7 @@ def load_canonical_aos_cp_vectors(vectors_path: Path | None = None) -> dict[str,
     doc: dict[str, Any] = loads_strict_json_object(
         target.read_text(encoding="utf-8"),
         invariant_id="WSS-INT-I01",
-        error_code="ERR_AOS_VECTORS_INVALID_JSON",
+        source_label=str(target),
     )
     aad_info = doc.get("external_aad_reconciliation", {})
     if aad_info.get("canonical_external_aad_ascii") != AOS_AUTH_EXTERNAL_AAD.decode("ascii"):
@@ -3631,7 +3632,7 @@ def run_self_test(registry_path: Path | None = None) -> SelfTestReport:
     registry_doc: dict[str, Any] = loads_strict_json_object(
         resolved_registry_path.read_text(encoding="utf-8"),
         invariant_id="WSS-I07",
-        error_code="ERR_WSS_REGISTRY_INVALID_JSON",
+        source_label=str(resolved_registry_path),
     )
     validate_wss_registry_document(registry_doc)
 

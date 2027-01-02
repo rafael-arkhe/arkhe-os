@@ -210,6 +210,9 @@ EXPECTED_SCHEMA_X_AOS_VERSION = "1.0.0-draft"
 EXPECTED_SCHEMA_EPISTEMIC_STATUS = "SPECIFIED"
 EXPECTED_SCHEMA_IMPLEMENTATION_LOCK = "NOT_AUTHORIZED"
 EXPECTED_SCHEMA_SUBSTRATE = "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"
+EXPECTED_SCHEMA_ID_PREFIX = "https://arkhe.computer/schemas/aos/v1/"
+SHA256_DIGEST_PATTERN = "^sha256:[0-9a-f]{64}$"
+SHA256_DIGEST_EXACT_LENGTH = 71
 
 EXPECTED_MATRIX_EPISTEMIC_LOCKS: dict[str, Any] = {
     "architecture": "ARCHITECTURE_DRAFT",
@@ -265,46 +268,6 @@ EXPECTED_ALL_BLOCKER_IDS: tuple[str, ...] = tuple(f"AGI-GO-B{idx:02d}" for idx i
 EXPECTED_POST_F0_PHASE_GATES: frozenset[str] = frozenset(
     {"F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"}
 )
-EXPECTED_F0_BLOCKER_REQUIRED_ARTIFACTS: dict[str, tuple[str, ...]] = {
-    "AGI-GO-B01": (
-        "docs/ARKHE-AGI-GO-V0.1-BASELINE.md",
-        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
-    ),
-    "AGI-GO-B02": (
-        "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
-        "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
-        "docs/contracts/AOS-AUTH-001.schema.json",
-    ),
-    "AGI-GO-B03": (
-        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
-        "docs/contracts/AOS-RESOURCE-001.schema.json",
-        "docs/contracts/AOS-AUTH-001.schema.json",
-    ),
-    "AGI-GO-B04": (
-        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
-        "docs/contracts/AOS-EFFECT-001.schema.json",
-        "docs/contracts/AOS-RECOVERY-001.schema.json",
-    ),
-    "AGI-GO-B05": (
-        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
-        "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
-        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
-        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
-        "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
-        "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
-        "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
-        "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
-        "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json",
-        "docs/contracts/AOS-AUTH-001.schema.json",
-        "docs/contracts/AOS-EFFECT-001.schema.json",
-        "docs/contracts/AOS-RECOVERY-001.schema.json",
-        "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
-        "docs/contracts/AOS-RESOURCE-001.schema.json",
-        "docs/contracts/AOS-MEM-001.schema.json",
-        "docs/contracts/AOS-PROVENANCE-001.schema.json",
-        "docs/contracts/AOS-EGRESS-001.schema.json",
-    ),
-}
 
 EXPECTED_BLOCKER_STATUS = "OPEN (BLOCKING)"
 EXPECTED_BLOCKER_EVIDENCE_STATUS = "NOT_COLLECTED"

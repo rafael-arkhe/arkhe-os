@@ -815,3 +815,45 @@ def test_homologation_envelope_cli_rejects_gm45k_codenames_while_device_not_sele
         f"FAIL_CLOSED: esperado AND_HOM_FORBIDDEN_HARDWARE_NAME para {codename!r}, "
         f"observados={sorted(observed_codes)!r}"
     )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+@pytest.mark.parametrize("digest_base", [VALID_SHA256_SAMPLE, "0" * 64])
+def test_homologation_envelope_schema_direct_validator_rejects_trailing_newline_sha256(
+    suffix: str,
+    digest_base: str,
+) -> None:
+    """Teste consumidor direto Draft202012Validator: rejeita trailing \\n/\\r em $defs.Sha256Hex."""
+    schema = _load_envelope_schema(REPO_ROOT)
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    base = _canonical_valid_homologation_envelope()
+    base_errors = list(validator.iter_errors(base))
+    if base_errors:
+        raise AssertionError(f"Payload canônico válido falhou no schema: {base_errors!r}")
+
+    bad_digest = f"{digest_base}{suffix}"
+
+    domain_payload = copy.deepcopy(base)
+    domain_payload["domains"][0]["status"] = "COLLECTED"
+    domain_payload["domains"][0]["evidence_sha256"] = bad_digest
+    if not list(validator.iter_errors(domain_payload)):
+        raise AssertionError(
+            f"FAIL_CLOSED: Draft202012Validator aceitou domains[0].evidence_sha256={bad_digest!r}"
+        )
+
+    evidence_payload = copy.deepcopy(base)
+    evidence_payload["evidence_manifest"][0]["status"] = "COLLECTED"
+    evidence_payload["evidence_manifest"][0]["artifact_sha256"] = bad_digest
+    if not list(validator.iter_errors(evidence_payload)):
+        raise AssertionError(
+            f"FAIL_CLOSED: Draft202012Validator aceitou evidence_manifest[0].artifact_sha256={bad_digest!r}"
+        )
+
+    manifest_payload = copy.deepcopy(base)
+    manifest_payload["manifest_lock"]["manifest_sha256"] = bad_digest
+    if not list(validator.iter_errors(manifest_payload)):
+        raise AssertionError(
+            f"FAIL_CLOSED: Draft202012Validator aceitou manifest_lock.manifest_sha256={bad_digest!r}"
+        )

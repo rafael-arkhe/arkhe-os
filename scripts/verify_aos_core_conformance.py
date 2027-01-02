@@ -764,8 +764,12 @@ def validate_blockers_closure(repo_root: Path, actual_cddl_sha256: str) -> dict[
     closure_sha256 = hashlib.sha256(raw).hexdigest()
     try:
         doc = _loads_strict_json(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except UnicodeDecodeError as exc:
         fail("ERR_BLOCKERS_CLOSURE_JSON", f"JSON inválido em {closure_path}: {exc}")
+    except ConformanceError as exc:
+        if exc.code == "REJECTED_JSON_SYNTAX":
+            fail("ERR_BLOCKERS_CLOSURE_JSON", f"JSON inválido em {closure_path}: {exc}")
+        raise
 
     if doc.get("schema_version") != "aos.core.blockers.closure.v0.1":
         fail("ERR_BLOCKERS_CLOSURE_SCHEMA", f"schema_version inválido: {doc.get('schema_version')}")

@@ -94,7 +94,21 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
-        self.assertGreaterEqual(summary["cases_total"], 9)
+        self.assertGreaterEqual(summary["cases_total"], 15)
+
+        cases_by_name = {entry["case"]: entry for entry in summary["cases"]}
+        for sectoral_case in (
+            "sectoral_gate_sg01_packaging_relaxation",
+            "sectoral_gate_sg02_nextgen_battery_relaxation",
+            "sectoral_gate_sg03_sic_gan_igbt_800vdc_relaxation",
+            "sectoral_gate_sg04_space_radhard_tvac_drift",
+        ):
+            self.assertIn(sectoral_case, cases_by_name)
+            self.assertTrue(cases_by_name[sectoral_case]["rejected_fail_closed"])
+            self.assertEqual(
+                cases_by_name[sectoral_case]["expected_code"],
+                "SECTORAL_H4_GATE_VIOLATION",
+            )
 
     def test_partner_package_digest_description_uses_hardware_c14n_profile(self) -> None:
         partner_path = REPO_ROOT / verifier.PARTNER_PACKAGE_SCHEMA_REL
@@ -156,11 +170,21 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
 
     def test_contracts_guard_workflow_wires_hardware_verifier(self) -> None:
         workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
-        self.assertIn("scripts/verify_arkhe_hardware_contracts.py", workflow_text)
+        active_workflow_text = "\n".join(
+            line for line in workflow_text.splitlines() if not line.lstrip().startswith("#")
+        )
+        self.assertIn("scripts/verify_arkhe_hardware_contracts.py", active_workflow_text)
         self.assertIn(
             "python3 -O scripts/verify_arkhe_hardware_contracts.py --check-locks --self-test --json",
-            workflow_text,
+            active_workflow_text,
         )
+        self.assertIn(
+            "python3 -O -m unittest tests/test_verify_arkhe_hardware_contracts.py",
+            active_workflow_text,
+        )
+        self.assertIn("cargo test --locked -p arkhe-usf", active_workflow_text)
+        self.assertIn("--test hardware_promotion_gate_fc10_test", active_workflow_text)
+        self.assertIn("--test actuator_hil_fail_closed_p4_r1_test", active_workflow_text)
 
     def test_adv_sa_14_fc10_blocks_local_aer_ideal_and_tau_inconclusive_with_freeze_gate(
         self,

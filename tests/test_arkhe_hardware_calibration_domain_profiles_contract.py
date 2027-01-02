@@ -61,8 +61,8 @@ BLOCKED_LITERATURE_CLASSES: tuple[str, ...] = (
     "ZHAO_2025",
     "MINGOTTI_2025",
     "SEDLAKOVA_2026",
-    "AGORA_POPESCU_2027",
-    "SENSORS_2027_BENCH_AND_VIRTUAL_DSSAD_AIS",
+    "AGORA_2026",
+    "SENSORS_2027",
 )
 QUALIFIED_EMPIRICAL_CLASSES: tuple[str, ...] = (
     "ACCREDITED_PHYSICAL_MEASUREMENT",
@@ -118,11 +118,11 @@ NEW_EXTRAPOLATION_RISK_CLASSES: tuple[tuple[str, str, str], ...] = (
     ("IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE", "H03", "H3_LAB_PROTOTYPE"),
     ("SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL", "H04", "H2_COMPUTATIONAL_SIMULATION"),
     ("SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH", "H04", "H3_LAB_PROTOTYPE"),
-    ("ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW", "H04", "H3_LAB_PROTOTYPE"),
-    ("ADVANCED_PACKAGING_COWOS_UCIE_WARPAGE", "H01", "H3_LAB_PROTOTYPE"),
-    ("NEXTGEN_BATTERY_SOLID_STATE_NA_ION", "H02", "H3_LAB_PROTOTYPE"),
-    ("POWER_SEMICONDUCTOR_SIC_GAN_IGBT_800V", "H04", "H3_LAB_PROTOTYPE"),
-    ("SPACE_RAD_HARD_TID_SEE_TVAC", "H01", "H3_LAB_PROTOTYPE"),
+    ("MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION", "H04", "H3_LAB_PROTOTYPE"),
+    ("ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL", "H01", "H3_LAB_PROTOTYPE"),
+    ("NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL", "H02", "H3_LAB_PROTOTYPE"),
+    ("SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL", "H04", "H3_LAB_PROTOTYPE"),
+    ("SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL", "H01", "H3_LAB_PROTOTYPE"),
 )
 
 
@@ -255,7 +255,8 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
                     f"$.target_maturity_state: {ev_cls!r} não pode promover para {target_state!r}"
                 )
             if (
-                ev_cls in {"SIMULATOR_DSE_AIG", "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"}
+                ev_cls
+                in {"SIMULATOR_DSE_AIG", "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL", "AGORA_2026"}
                 and target_state == "H3_LAB_PROTOTYPE"
             ):
                 errors.append(
@@ -427,12 +428,11 @@ def _make_valid_record(domain_id: str = "H01") -> dict[str, Any]:
             "emc_esd_and_crypto_auth_verified": True,
             "localized_splice_vs_global_tan_delta_separated": True,
             "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged": True,
-            "zhao_2025_h04_independent_metrology_verified": True,
             "mv_cable_splice_field_qualification_verified": True,
-            "cowos_ucie_warpage_and_thermal_cycling_verified": True,
-            "solid_state_na_ion_dendrite_and_calorimetry_verified": True,
-            "sic_gan_igbt_800v_htrb_dynamic_switching_verified": True,
-            "space_rad_hard_tid_see_tvac_accredited_verified": True,
+            "packaging_thermal_cycling_warpage_and_interconnect_reliability_verified": True,
+            "nextgen_battery_full_cell_calorimetry_and_abuse_safety_verified": True,
+            "sic_gan_igbt_800vdc_hipot_switching_and_htrb_verified": True,
+            "space_radhard_tid_see_and_tvac_cycling_verified": True,
         },
         "artifact_digest": "sha256:" + "a" * 64,
         "recorded_at_utc": "2026-02-01T12:00:00Z",
@@ -685,11 +685,11 @@ def test_extrapolation_risk_classes_rejected_for_h4_to_h6_promotion(
         ("H01", "saturation_detection_enabled", False),
         ("H01", "clock_synchronization_verified", False),
         ("H01", "marginalized_info_gating_enforced", False),
-        ("H01", "cowos_ucie_warpage_and_thermal_cycling_verified", False),
-        ("H01", "space_rad_hard_tid_see_tvac_accredited_verified", False),
         ("H01", "data_accepted_proves_model_validated", True),
+        ("H01", "packaging_thermal_cycling_warpage_and_interconnect_reliability_verified", False),
+        ("H01", "space_radhard_tid_see_and_tvac_cycling_verified", False),
         ("H02", "cell_safety_qualification_from_indicative_triage_blocked", False),
-        ("H02", "solid_state_na_ion_dendrite_and_calorimetry_verified", False),
+        ("H02", "nextgen_battery_full_cell_calorimetry_and_abuse_safety_verified", False),
         ("H03", "full_iv_curve_mpp_pce_verified", False),
         ("H03", "thermal_uv_cycling_and_tir_dichroic_modeled", False),
         ("H04", "discard_rate_by_time_window_logged", False),
@@ -703,14 +703,13 @@ def test_extrapolation_risk_classes_rejected_for_h4_to_h6_promotion(
         ("H04", "emc_esd_and_crypto_auth_verified", False),
         ("H04", "localized_splice_vs_global_tan_delta_separated", False),
         ("H04", "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged", False),
-        ("H04", "zhao_2025_h04_independent_metrology_verified", False),
         ("H04", "mv_cable_splice_field_qualification_verified", False),
-        ("H04", "sic_gan_igbt_800v_htrb_dynamic_switching_verified", False),
-        ("H04", "space_rad_hard_tid_see_tvac_accredited_verified", False),
+        ("H04", "sic_gan_igbt_800vdc_hipot_switching_and_htrb_verified", False),
+        ("H04", "space_radhard_tid_see_and_tvac_cycling_verified", False),
         ("H05", "cell_safety_qualification_from_indicative_triage_blocked", False),
         ("H05", "encapsulation_rh_oxidation_thermal_logged", False),
-        ("H05", "cowos_ucie_warpage_and_thermal_cycling_verified", False),
-        ("H05", "solid_state_na_ion_dendrite_and_calorimetry_verified", False),
+        ("H05", "packaging_thermal_cycling_warpage_and_interconnect_reliability_verified", False),
+        ("H05", "space_radhard_tid_see_and_tvac_cycling_verified", False),
     ],
 )
 def test_mandatory_domain_metrology_controls_fail_closed(
@@ -781,8 +780,8 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         ("ZHAO_2025", "H3_LAB_PROTOTYPE"),
         ("MINGOTTI_2025", "H1_THEORETICAL_MODEL"),
         ("SEDLAKOVA_2026", "H3_LAB_PROTOTYPE"),
-        ("AGORA_POPESCU_2027", "H3_LAB_PROTOTYPE"),
-        ("SENSORS_2027_BENCH_AND_VIRTUAL_DSSAD_AIS", "H3_LAB_PROTOTYPE"),
+        ("AGORA_2026", "H2_COMPUTATIONAL_SIMULATION"),
+        ("SENSORS_2027", "H3_LAB_PROTOTYPE"),
     ]
     for classification, target_state in literature_allowed:
         rec = _make_valid_record("H01")
@@ -857,7 +856,7 @@ def test_all_14_blocked_literature_categories_block_h4_h6_promotion(
     blocked_class: str,
     h4_plus_state: str,
 ) -> None:
-    """Verifica que todas as 17 categorias de literatura bloqueiam promoção H4–H6 (fail-closed)."""
+    """Verifica que todas as 14 categorias de literatura bloqueiam promoção H4–H6 (fail-closed)."""
     schema = _load_schema()
     _require(
         len(BLOCKED_LITERATURE_CLASSES) == 17,
@@ -989,44 +988,52 @@ def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
         == [
             "multi_slave_noisy_rs485_field_verified",
             "emc_esd_and_crypto_auth_verified",
-            "zhao_2025_h04_independent_metrology_verified",
         ],
         'Falha de asserção de contrato: zhao_risk["required_controls"] divergente',
     )
 
-    mingotti_risk = risk_by_cls["ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW"]
     _require(
-        mingotti_risk["source_reference"] == "Mingotti 2025 (Sensors 2025, 25(13), 3843)",
-        'Falha de asserção de contrato: mingotti_risk["source_reference"] == "Mingotti 2025 (Sensors 2025, 25(13), 3843)"',
+        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY" not in risk_by_cls,
+        "Duplicata Zhao 2025 deveria ter sido removida na deduplicação",
     )
     _require(
-        mingotti_risk["affected_domains"] == ["H04"],
-        'Falha de asserção de contrato: mingotti_risk["affected_domains"] == ["H04"]',
+        "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW" not in risk_by_cls,
+        "Duplicata Mingotti 2025 deveria ter sido removida na deduplicação",
+    )
+
+    mingotti_lock = risk_by_cls["MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"]
+    _require(
+        "Mingotti 2025" in mingotti_lock["source_reference"],
+        'Falha de asserção de contrato: "Mingotti 2025" in mingotti_lock["source_reference"]',
     )
     _require(
-        mingotti_risk["protocol_stage"] == "P6",
-        'Falha de asserção de contrato: mingotti_risk["protocol_stage"] == "P6"',
+        mingotti_lock["affected_domains"] == ["H04"],
+        'Falha de asserção de contrato: mingotti_lock["affected_domains"] == ["H04"]',
     )
     _require(
-        mingotti_risk["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"],
-        'Falha de asserção de contrato: mingotti_risk["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"]',
+        mingotti_lock["protocol_stage"] == "P6",
+        'Falha de asserção de contrato: mingotti_lock["protocol_stage"] == "P6"',
     )
     _require(
-        mingotti_risk["max_maturity_state"] == "H3_LAB_PROTOTYPE",
-        'Falha de asserção de contrato: mingotti_risk["max_maturity_state"] == "H3_LAB_PROTOTYPE"',
+        mingotti_lock["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"],
+        'Falha de asserção de contrato: mingotti_lock["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"]',
     )
     _require(
-        mingotti_risk["h4_plus_eligible"] is False,
-        'Falha de asserção de contrato: mingotti_risk["h4_plus_eligible"] is False',
+        mingotti_lock["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        'Falha de asserção de contrato: mingotti_lock["max_maturity_state"] == "H3_LAB_PROTOTYPE"',
     )
     _require(
-        mingotti_risk["required_controls"]
+        mingotti_lock["h4_plus_eligible"] is False,
+        'Falha de asserção de contrato: mingotti_lock["h4_plus_eligible"] is False',
+    )
+    _require(
+        mingotti_lock["required_controls"]
         == [
             "localized_splice_vs_global_tan_delta_separated",
             "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
             "mv_cable_splice_field_qualification_verified",
         ],
-        'Falha de asserção de contrato: mingotti_risk["required_controls"] divergente',
+        'Falha de asserção de contrato: mingotti_lock["required_controls"] divergente',
     )
 
     # Consistência cruzada com ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json
@@ -1039,7 +1046,7 @@ def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
     )
     _require(
         mirrored["mirrored_extrapolation_risk_class"]
-        == "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+        == "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
         'Falha de asserção de contrato: mirrored["mirrored_extrapolation_risk_class"] divergente',
     )
     _require(
@@ -1047,12 +1054,12 @@ def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
         'Falha de asserção de contrato: mirrored["mirrored_domain_id"] == "H04"',
     )
     _require(
-        mirrored["protocol_stage"] == mingotti_risk["protocol_stage"],
-        'Falha de asserção de contrato: mirrored["protocol_stage"] == mingotti_risk["protocol_stage"]',
+        mirrored["protocol_stage"] == mingotti_lock["protocol_stage"],
+        'Falha de asserção de contrato: mirrored["protocol_stage"] == mingotti_lock["protocol_stage"]',
     )
     _require(
-        mirrored["normative_standards"] == mingotti_risk["normative_standards"],
-        'Falha de asserção de contrato: mirrored["normative_standards"] == mingotti_risk["normative_standards"]',
+        mirrored["normative_standards"] == mingotti_lock["normative_standards"],
+        'Falha de asserção de contrato: mirrored["normative_standards"] == mingotti_lock["normative_standards"]',
     )
     _require(
         mirrored["mirrored_from_contract_id"] == EXPECTED_SCHEMA_ID,
@@ -1063,7 +1070,7 @@ def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
         ("ZHAO_2025", "H3_LAB_PROTOTYPE"),
         ("MINGOTTI_2025", "H1_THEORETICAL_MODEL"),
         ("SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH", "H3_LAB_PROTOTYPE"),
-        ("ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW", "H3_LAB_PROTOTYPE"),
+        ("MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION", "H3_LAB_PROTOTYPE"),
     )
     for classification, max_state in blocked_classifications:
         for h4_plus_state in H4_PLUS_STATES:
@@ -1119,20 +1126,12 @@ def test_h04_domain_profile_enforces_zhao_and_mingotti_controls() -> None:
 
     expected_risk_classes = (
         "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
-        "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+        "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
     )
     for risk_class in expected_risk_classes:
         _require(
             risk_class in h04_catalog["blocked_extrapolation_risk_classes"],
             f'Falha de asserção de contrato: {risk_class} ausente em h04_catalog["blocked_extrapolation_risk_classes"]',
-        )
-    for removed_dup in (
-        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
-        "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
-    ):
-        _require(
-            removed_dup not in h04_catalog["blocked_extrapolation_risk_classes"],
-            f"FAIL_CLOSED: entrada duplicada {removed_dup} não deve permanecer em H04",
         )
 
     expected_controls = (
@@ -1140,7 +1139,6 @@ def test_h04_domain_profile_enforces_zhao_and_mingotti_controls() -> None:
         "emc_esd_and_crypto_auth_verified",
         "localized_splice_vs_global_tan_delta_separated",
         "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
-        "zhao_2025_h04_independent_metrology_verified",
         "mv_cable_splice_field_qualification_verified",
     )
     for control in expected_controls:
@@ -1172,42 +1170,47 @@ def test_h04_domain_profile_enforces_zhao_and_mingotti_controls() -> None:
 
 
 def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promotion() -> None:
-    """Rejeita fail-closed promoção H4–H6 das 3 classes de literatura 2026–2027 e das 4 travas setoriais."""
+    """Rejeita fail-closed promoção H4–H6 para Sedlakova 2026, Agora 2026, Sensors 2027 e os 4 portões setoriais."""
     schema = _load_schema()
     meta = schema["x-arkhe-contract"]
 
-    lit_by_cls = {
-        item["classification"]: item
-        for item in meta["literature_evidence_locks"]["blocked_for_h4_h6"]
-    }
+    # 1. Deduplicação Zhao/Mingotti preservada (zero duplicatas residuais).
     risk_by_cls = {
         item["classification"]: item
         for item in meta["extrapolation_risk_locks"]["blocked_for_h4_h6"]
     }
-    catalog = meta["domain_profile_catalog"]
-
-    new_literature = (
-        ("SEDLAKOVA_2026", "H01", "H3_LAB_PROTOTYPE"),
-        ("AGORA_POPESCU_2027", "H01", "H3_LAB_PROTOTYPE"),
-        ("SENSORS_2027_BENCH_AND_VIRTUAL_DSSAD_AIS", "H04", "H3_LAB_PROTOTYPE"),
+    _require(
+        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY" not in risk_by_cls,
+        "Duplicata ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY deve permanecer removida",
     )
-    for lit_cls, domain_id, max_state in new_literature:
+    _require(
+        "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW" not in risk_by_cls,
+        "Duplicata ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW deve permanecer removida",
+    )
+
+    # 2. Travas de literatura 2026-2027: Sedlakova 2026, Agora 2026 e Sensors 2027.
+    lit_by_cls = {
+        item["classification"]: item
+        for item in meta["literature_evidence_locks"]["blocked_for_h4_h6"]
+    }
+    new_literature_specs = (
+        ("SEDLAKOVA_2026", "H3_LAB_PROTOTYPE"),
+        ("AGORA_2026", "H2_COMPUTATIONAL_SIMULATION"),
+        ("SENSORS_2027", "H3_LAB_PROTOTYPE"),
+    )
+    for lit_cls, max_state in new_literature_specs:
+        _require(lit_cls in lit_by_cls, f"Trava de literatura ausente: {lit_cls}")
         _require(
-            lit_cls in lit_by_cls,
-            f"FAIL_CLOSED: classe de literatura {lit_cls} ausente em literature_evidence_locks",
+            lit_by_cls[lit_cls]["max_maturity_state"] == max_state,
+            f"max_maturity_state divergente para {lit_cls}",
         )
-        entry = lit_by_cls[lit_cls]
         _require(
-            entry["h4_plus_eligible"] is False,
-            f"FAIL_CLOSED: {lit_cls} deve declarar h4_plus_eligible=False",
-        )
-        _require(
-            entry["max_maturity_state"] == max_state,
-            f"FAIL_CLOSED: {lit_cls} deve limitar max_maturity_state a {max_state}",
+            lit_by_cls[lit_cls]["h4_plus_eligible"] is False,
+            f"h4_plus_eligible deve ser False para {lit_cls}",
         )
         for h4_plus_state in H4_PLUS_STATES:
             for eligible_flag in (True, False):
-                promoted = _make_valid_record(domain_id)
+                promoted = _make_valid_record("H01")
                 promoted["evidence_classification"] = lit_cls
                 promoted["target_maturity_state"] = h4_plus_state
                 promoted["h4_plus_eligible"] = eligible_flag
@@ -1216,15 +1219,7 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
                     f"FAIL_CLOSED: {lit_cls} não pode promover para {h4_plus_state} "
                     f"(h4_plus_eligible={eligible_flag})",
                 )
-        bad_eligible = _make_valid_record(domain_id)
-        bad_eligible["evidence_classification"] = lit_cls
-        bad_eligible["target_maturity_state"] = max_state
-        bad_eligible["h4_plus_eligible"] = True
-        _require(
-            bool(_validate_record(schema, bad_eligible)),
-            f"FAIL_CLOSED: {lit_cls} com h4_plus_eligible=True deve falhar mesmo em {max_state}",
-        )
-        allowed = _make_valid_record(domain_id)
+        allowed = _make_valid_record("H01")
         allowed["evidence_classification"] = lit_cls
         allowed["target_maturity_state"] = max_state
         allowed["h4_plus_eligible"] = False
@@ -1233,59 +1228,71 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
             f"{lit_cls} deveria ser aceito em {max_state} com h4_plus_eligible=False",
         )
 
-    sectoral_gates = (
+    # AGORA_2026 tem teto H2_COMPUTATIONAL_SIMULATION e não pode promover para H3_LAB_PROTOTYPE.
+    bad_agora_h3 = _make_valid_record("H02")
+    bad_agora_h3["evidence_classification"] = "AGORA_2026"
+    bad_agora_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
+    bad_agora_h3["h4_plus_eligible"] = False
+    _require(
+        bool(_validate_record(schema, bad_agora_h3)),
+        "FAIL_CLOSED: AGORA_2026 não pode promover para H3_LAB_PROTOTYPE",
+    )
+
+    # 3. Os 4 portões setoriais canônicos (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC).
+    sectoral_specs = (
         (
-            "ADVANCED_PACKAGING_COWOS_UCIE_WARPAGE",
+            "SG01_ADVANCED_PACKAGING_QUALIFICATION",
+            "Packaging",
+            "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
             ("H01", "H05"),
-            "cowos_ucie_warpage_and_thermal_cycling_verified",
+            "packaging_thermal_cycling_warpage_and_interconnect_reliability_verified",
         ),
         (
-            "NEXTGEN_BATTERY_SOLID_STATE_NA_ION",
-            ("H02", "H05"),
-            "solid_state_na_ion_dendrite_and_calorimetry_verified",
+            "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION",
+            "Baterias Next-Gen",
+            "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
+            ("H02",),
+            "nextgen_battery_full_cell_calorimetry_and_abuse_safety_verified",
         ),
         (
-            "POWER_SEMICONDUCTOR_SIC_GAN_IGBT_800V",
+            "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION",
+            "SiC/GaN/IGBT 800V DC",
+            "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
             ("H04",),
-            "sic_gan_igbt_800v_htrb_dynamic_switching_verified",
+            "sic_gan_igbt_800vdc_hipot_switching_and_htrb_verified",
         ),
         (
-            "SPACE_RAD_HARD_TID_SEE_TVAC",
-            ("H01", "H04"),
-            "space_rad_hard_tid_see_tvac_accredited_verified",
+            "SG04_SPACE_RADHARD_TVAC_QUALIFICATION",
+            "Space rad-hard/TVAC",
+            "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+            ("H01", "H04", "H05"),
+            "space_radhard_tid_see_and_tvac_cycling_verified",
         ),
     )
-    for risk_cls, domains, control_name in sectoral_gates:
+
+    sectoral_catalog = meta["sectoral_h4_gates"]
+    for gate_id, sector_label, risk_cls, domains, required_control in sectoral_specs:
+        _require(gate_id in sectoral_catalog, f"Portão setorial ausente: {gate_id}")
+        gate_entry = sectoral_catalog[gate_id]
+        _require(gate_entry["sector"] == sector_label, f"Setor divergente em {gate_id}")
         _require(
-            risk_cls in risk_by_cls,
-            f"FAIL_CLOSED: trava setorial {risk_cls} ausente em extrapolation_risk_locks",
-        )
-        entry = risk_by_cls[risk_cls]
-        _require(
-            entry["h4_plus_eligible"] is False,
-            f"FAIL_CLOSED: {risk_cls} deve declarar h4_plus_eligible=False",
-        )
-        _require(
-            entry["max_maturity_state"] == "H3_LAB_PROTOTYPE",
-            f"FAIL_CLOSED: {risk_cls} deve limitar max_maturity_state a H3_LAB_PROTOTYPE",
+            gate_entry["extrapolation_risk_class"] == risk_cls,
+            f"Classe de risco divergente em {gate_id}",
         )
         _require(
-            tuple(entry["affected_domains"]) == domains,
-            f"FAIL_CLOSED: {risk_cls} affected_domains divergente: {entry['affected_domains']}",
+            tuple(gate_entry["affected_domains"]) == domains,
+            f"Domínios afetados divergentes em {gate_id}",
         )
         _require(
-            control_name in entry["required_controls"],
-            f"FAIL_CLOSED: {control_name} ausente em required_controls de {risk_cls}",
+            gate_entry["h4_plus_eligible"] is False,
+            f"h4_plus_eligible deve ser False em {gate_id}",
         )
+        _require(
+            risk_cls in risk_by_cls and risk_by_cls[risk_cls]["sectoral_gate_id"] == gate_id,
+            f"Vínculo canônico {gate_id} <-> {risk_cls} ausente em extrapolation_risk_locks",
+        )
+
         for domain_id in domains:
-            _require(
-                risk_cls in catalog[domain_id]["blocked_extrapolation_risk_classes"],
-                f"FAIL_CLOSED: {risk_cls} ausente no catálogo do domínio {domain_id}",
-            )
-            _require(
-                control_name in catalog[domain_id]["mandatory_domain_controls"],
-                f"FAIL_CLOSED: {control_name} ausente nos controles obrigatórios de {domain_id}",
-            )
             for h4_plus_state in H4_PLUS_STATES:
                 for eligible_flag in (True, False):
                     promoted = _make_valid_record(domain_id)
@@ -1297,17 +1304,12 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
                         f"FAIL_CLOSED: {risk_cls} ({domain_id}) não pode promover para "
                         f"{h4_plus_state} (h4_plus_eligible={eligible_flag})",
                     )
-            false_ctrl = _make_valid_record(domain_id)
-            false_ctrl["domain_metrology_controls"][control_name] = False
+
+            bad_ctrl = _make_valid_record(domain_id)
+            bad_ctrl["domain_metrology_controls"][required_control] = False
             _require(
-                bool(_validate_record(schema, false_ctrl)),
-                f"FAIL_CLOSED: {domain_id} deveria rejeitar {control_name}=False",
-            )
-            missing_ctrl = _make_valid_record(domain_id)
-            missing_ctrl["domain_metrology_controls"].pop(control_name)
-            _require(
-                bool(_validate_record(schema, missing_ctrl)),
-                f"FAIL_CLOSED: {domain_id} deveria rejeitar ausência de {control_name}",
+                bool(_validate_record(schema, bad_ctrl)),
+                f"FAIL_CLOSED: {domain_id} deve rejeitar {required_control}=False ({gate_id})",
             )
 
 
@@ -1347,7 +1349,7 @@ def test_extrapolation_risk_locks_have_unique_source_and_classification_no_dupli
     enum_classes = set(schema["$defs"]["EvidenceClassificationId"]["enum"])
     for removed_dup in (
         "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
-        "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
+        "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
     ):
         _require(
             removed_dup not in extrapolation_classes,

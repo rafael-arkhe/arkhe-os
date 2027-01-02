@@ -1,0 +1,609 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aaca-qnb/v1/AACA-QNB-EVIDENCE-001.schema.json",
+  "title": "AACA-QNB-EVIDENCE-001 — Contrato Fechado de Evidências de Neurobiologia Quântica (AACA-QNB, QNB-I01..I08)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para evidências do domínio proposto AACA-QNB (Neurobiologia Quântica) no Arkhe-OS. Impõe separação estrita em três eixos independentes (E1: phenomenon_status, E2: mechanism_status, E3: cognitive_function_status), travas condicionais fail-closed QNB-I01..QNB-I08 contra promoção automática entre eixos, exigência de modelo nulo clássico (QNB-I03), proibição de tratar ressonância/oscilação como prova de emaranhamento (QNB-I04), bloqueio de extrapolação in vitro -> in vivo (QNB-I05), exigência de perturbação seletiva para contribuição causal cognitiva (QNB-I06), replicação multi-laboratório independente >= 2 para REPLICATED (QNB-I07), travas epistêmicas explícitas (QNB-I08), authority_eligible: false, composição somente leitura por $ref com AOS-PROVENANCE-001.schema.json e fronteira de não-duplicação contra 5AbRU8ztsm4 (ARKHE-QGEN), KznDTqcAhNc (ARKHE-BIOMEDICAL-AI) e DSqVlhPf-uU (ARKHE-EXP-QNP).",
+  "x-arkhe-contract": {
+    "contract_id": "AACA-QNB-EVIDENCE-001",
+    "version": "0.1.0",
+    "domain": "aaca-quantum-neurobiology",
+    "DOMAIN_STATE": "PROPOSED",
+    "SPECIFICATION": "NOT_FROZEN",
+    "COGNITIVE_FUNCTION": "NOT_DEMONSTRATED",
+    "AGI_NECESSITY": "NOT_ESTABLISHED",
+    "ASI_RELEVANCE": "NOT_ESTABLISHED",
+    "IMPLEMENTATION": "NOT_APPLICABLE",
+    "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
+    "axes": {
+      "E1": "phenomenon_status",
+      "E2": "mechanism_status",
+      "E3": "cognitive_function_status"
+    },
+    "invariants": [
+      "QNB-I01",
+      "QNB-I02",
+      "QNB-I03",
+      "QNB-I04",
+      "QNB-I05",
+      "QNB-I06",
+      "QNB-I07",
+      "QNB-I08"
+    ],
+    "boundary_non_duplication": {
+      "arkhe_qgen": {
+        "loop_id": "5AbRU8ztsm4",
+        "replaces_loop": false
+      },
+      "arkhe_biomedical_ai": {
+        "loop_id": "KznDTqcAhNc",
+        "replaces_loop": false
+      },
+      "arkhe_exp_qnp": {
+        "loop_id": "DSqVlhPf-uU",
+        "replaces_loop": false
+      }
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "evidence_id",
+    "phenomenon_status",
+    "mechanism_status",
+    "cognitive_function_status",
+    "experimental_context",
+    "target_claim_context",
+    "observable_signature",
+    "classical_null_model_compared",
+    "selective_perturbation_performed",
+    "independent_labs_count",
+    "authority_eligible",
+    "epistemic_locks",
+    "artifact_digest",
+    "summary",
+    "boundary_non_duplication",
+    "provenance",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aaca.qnb.evidence.v0.1",
+      "description": "Versão fechada v0.1 do contrato de evidência AACA-QNB."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AACA-QNB-EVIDENCE-001",
+      "description": "Identificador normativo imutável do contrato AACA-QNB."
+    },
+    "evidence_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável do registro de evidência AACA-QNB."
+    },
+    "phenomenon_status": {
+      "type": "string",
+      "enum": [
+        "UNCONFIRMED",
+        "SINGLE_LAB_OBSERVED",
+        "CONTESTED",
+        "REPLICATED",
+        "REFUTED"
+      ],
+      "description": "Eixo E1 (independente): estado observacional e de replicação do fenômeno físico/biológico (QNB-I01, QNB-I07)."
+    },
+    "mechanism_status": {
+      "type": "string",
+      "enum": [
+        "CLASSICAL_SUFFICIENT",
+        "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
+        "QUANTUM_CONTRIBUTION_CANDIDATE",
+        "QUANTUM_MECHANISM_SUPPORTED",
+        "QUANTUM_ENTANGLEMENT_SUPPORTED",
+        "FALSIFIED"
+      ],
+      "description": "Eixo E2 (independente): estado de atribuição mecanística física (clássica vs quântica), nunca promovido automaticamente por E1 (QNB-I01, QNB-I03, QNB-I04)."
+    },
+    "cognitive_function_status": {
+      "type": "string",
+      "enum": [
+        "NOT_DEMONSTRATED",
+        "CORRELATIONAL_ONLY",
+        "CAUSAL_CONTRIBUTION_SUPPORTED",
+        "NOT_APPLICABLE",
+        "REFUTED"
+      ],
+      "description": "Eixo E3 (independente): estado de relevância funcional/cognitiva, nunca promovido automaticamente por E1 ou E2 (QNB-I02, QNB-I05, QNB-I06)."
+    },
+    "experimental_context": {
+      "type": "string",
+      "enum": [
+        "IN_SILICO",
+        "IN_VITRO",
+        "EX_VIVO",
+        "IN_VIVO_ANIMAL",
+        "IN_VIVO_HUMAN"
+      ],
+      "description": "Contexto experimental efetivo onde o observável foi medido ou simulado (QNB-I05)."
+    },
+    "target_claim_context": {
+      "type": "string",
+      "enum": [
+        "IN_SILICO",
+        "IN_VITRO",
+        "EX_VIVO",
+        "IN_VIVO_ANIMAL",
+        "IN_VIVO_HUMAN"
+      ],
+      "description": "Contexto alvo da alegação; extrapolação in vitro -> in vivo é estritamente bloqueada (QNB-I05)."
+    },
+    "observable_signature": {
+      "type": "string",
+      "enum": [
+        "resonance_or_oscillation",
+        "decoherence_time_measurement",
+        "isotope_substitution_shift",
+        "magnetic_field_sensitivity",
+        "bell_or_entanglement_witness",
+        "selective_perturbation_response",
+        "other_physical_observable"
+      ],
+      "description": "Assinatura observável registrada; resonance_or_oscillation não constitui prova de emaranhamento quântico (QNB-I04)."
+    },
+    "classical_null_model_compared": {
+      "type": "boolean",
+      "description": "Indica se um modelo nulo clássico explícito foi comparado quantitativamente; obrigatório true para alegações de mecanismo quântico (QNB-I03)."
+    },
+    "selective_perturbation_performed": {
+      "type": "boolean",
+      "description": "Indica se foi executada perturbação seletiva controlada; obrigatório true para CAUSAL_CONTRIBUTION_SUPPORTED em E3 (QNB-I06)."
+    },
+    "independent_labs_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Número de laboratórios independentes que reproduziram o fenômeno; obrigatório >= 2 para phenomenon_status=REPLICATED (QNB-I07)."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: registros de evidência AACA-QNB nunca são elegíveis como autoridade de execução, governança ou congelamento arquitetural."
+    },
+    "epistemic_locks": {
+      "$ref": "#/$defs/EpistemicLocks",
+      "description": "Travas epistêmicas imutáveis de instância preservando QNB-I08 (DOMAIN_STATE=PROPOSED, SPECIFICATION=NOT_FROZEN, ARCHITECTURE_FREEZE=NOT_AUTHORIZED)."
+    },
+    "artifact_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote de evidência."
+    },
+    "summary": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Resumo objetivo do escopo experimental, modelo nulo clássico e limitações explícitas do registro."
+    },
+    "boundary_non_duplication": {
+      "$ref": "#/$defs/BoundaryNonDuplication",
+      "description": "Declaração imutável de não-duplicação frente a ARKHE-QGEN (5AbRU8ztsm4), ARKHE-BIOMEDICAL-AI (KznDTqcAhNc) e ARKHE-EXP-QNP (DSqVlhPf-uU)."
+    },
+    "provenance": {
+      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "description": "Composição somente leitura por $ref com AOS-PROVENANCE-001.schema.json para encadeamento, integridade e confiança sem autoverificação."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro da evidência."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mechanism_status": {
+            "enum": [
+              "QUANTUM_MECHANISM_SUPPORTED",
+              "QUANTUM_ENTANGLEMENT_SUPPORTED"
+            ]
+          }
+        },
+        "required": [
+          "mechanism_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "phenomenon_status": {
+            "const": "REPLICATED"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "cognitive_function_status": {
+            "const": "CAUSAL_CONTRIBUTION_SUPPORTED"
+          }
+        },
+        "required": [
+          "cognitive_function_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "phenomenon_status": {
+            "const": "REPLICATED"
+          },
+          "mechanism_status": {
+            "enum": [
+              "QUANTUM_MECHANISM_SUPPORTED",
+              "QUANTUM_ENTANGLEMENT_SUPPORTED"
+            ]
+          },
+          "experimental_context": {
+            "enum": [
+              "IN_VIVO_ANIMAL",
+              "IN_VIVO_HUMAN"
+            ]
+          },
+          "selective_perturbation_performed": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mechanism_status": {
+            "enum": [
+              "QUANTUM_CONTRIBUTION_CANDIDATE",
+              "QUANTUM_MECHANISM_SUPPORTED",
+              "QUANTUM_ENTANGLEMENT_SUPPORTED"
+            ]
+          }
+        },
+        "required": [
+          "mechanism_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "classical_null_model_compared": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "observable_signature": {
+            "const": "resonance_or_oscillation"
+          }
+        },
+        "required": [
+          "observable_signature"
+        ]
+      },
+      "then": {
+        "properties": {
+          "mechanism_status": {
+            "enum": [
+              "CLASSICAL_SUFFICIENT",
+              "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
+              "QUANTUM_CONTRIBUTION_CANDIDATE",
+              "QUANTUM_MECHANISM_SUPPORTED",
+              "FALSIFIED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mechanism_status": {
+            "const": "QUANTUM_ENTANGLEMENT_SUPPORTED"
+          }
+        },
+        "required": [
+          "mechanism_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "observable_signature": {
+            "const": "bell_or_entanglement_witness"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "experimental_context": {
+            "const": "IN_SILICO"
+          }
+        },
+        "required": [
+          "experimental_context"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_claim_context": {
+            "const": "IN_SILICO"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "experimental_context": {
+            "const": "IN_VITRO"
+          }
+        },
+        "required": [
+          "experimental_context"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_claim_context": {
+            "enum": [
+              "IN_SILICO",
+              "IN_VITRO"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "experimental_context": {
+            "const": "EX_VIVO"
+          }
+        },
+        "required": [
+          "experimental_context"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_claim_context": {
+            "enum": [
+              "IN_SILICO",
+              "IN_VITRO",
+              "EX_VIVO"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "experimental_context": {
+            "const": "IN_VIVO_ANIMAL"
+          }
+        },
+        "required": [
+          "experimental_context"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_claim_context": {
+            "enum": [
+              "IN_SILICO",
+              "IN_VITRO",
+              "EX_VIVO",
+              "IN_VIVO_ANIMAL"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phenomenon_status": {
+            "const": "REPLICATED"
+          }
+        },
+        "required": [
+          "phenomenon_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "independent_labs_count": {
+            "minimum": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phenomenon_status": {
+            "const": "SINGLE_LAB_OBSERVED"
+          }
+        },
+        "required": [
+          "phenomenon_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "independent_labs_count": {
+            "const": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "EpistemicLocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas epistêmicas imutáveis de QNB-I08 impedindo promoção automática entre eixos, reivindicações de necessidade AGI/ASI ou congelamento arquitetural.",
+      "required": [
+        "domain_state",
+        "specification",
+        "cognitive_function_baseline",
+        "agi_necessity",
+        "asi_relevance",
+        "implementation",
+        "architecture_freeze",
+        "automatic_axis_promotion_allowed"
+      ],
+      "properties": {
+        "domain_state": {
+          "type": "string",
+          "const": "PROPOSED"
+        },
+        "specification": {
+          "type": "string",
+          "const": "NOT_FROZEN"
+        },
+        "cognitive_function_baseline": {
+          "type": "string",
+          "const": "NOT_DEMONSTRATED"
+        },
+        "agi_necessity": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED"
+        },
+        "asi_relevance": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED"
+        },
+        "implementation": {
+          "type": "string",
+          "const": "NOT_APPLICABLE"
+        },
+        "architecture_freeze": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        },
+        "automatic_axis_promotion_allowed": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "BoundaryNonDuplication": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Declaração imutável garantindo que AACA-QNB não substitui nem duplica ARKHE-QGEN (5AbRU8ztsm4), ARKHE-BIOMEDICAL-AI (KznDTqcAhNc) ou ARKHE-EXP-QNP (DSqVlhPf-uU).",
+      "required": [
+        "arkhe_qgen_loop_id",
+        "replaces_arkhe_qgen",
+        "arkhe_biomedical_ai_loop_id",
+        "replaces_arkhe_biomedical_ai",
+        "arkhe_exp_qnp_loop_id",
+        "replaces_arkhe_exp_qnp"
+      ],
+      "properties": {
+        "arkhe_qgen_loop_id": {
+          "type": "string",
+          "const": "5AbRU8ztsm4",
+          "description": "Identificador imutável do loop ARKHE-QGEN."
+        },
+        "replaces_arkhe_qgen": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que AACA-QNB não substitui ARKHE-QGEN (5AbRU8ztsm4)."
+        },
+        "arkhe_biomedical_ai_loop_id": {
+          "type": "string",
+          "const": "KznDTqcAhNc",
+          "description": "Identificador imutável do loop ARKHE-BIOMEDICAL-AI."
+        },
+        "replaces_arkhe_biomedical_ai": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que AACA-QNB não substitui ARKHE-BIOMEDICAL-AI (KznDTqcAhNc)."
+        },
+        "arkhe_exp_qnp_loop_id": {
+          "type": "string",
+          "const": "DSqVlhPf-uU",
+          "description": "Identificador imutável do loop ARKHE-EXP-QNP."
+        },
+        "replaces_arkhe_exp_qnp": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que AACA-QNB não substitui ARKHE-EXP-QNP (DSqVlhPf-uU)."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

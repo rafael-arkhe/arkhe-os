@@ -605,6 +605,15 @@ def compute_effect_hash(rec_raw: bytes) -> bytes:
     return hashlib.sha256(EFFECT_DOMAIN + b"\x00" + preimage).digest()
 
 
+_CORE_STRICT_JSON_ERROR_CODES: dict[str, str] = {
+    "JSON_INVALID": "REJECTED_INVALID_JSON",
+    "JSON_DUPLICATE_KEY": "REJECTED_DUPLICATE_KEY",
+    "JSON_NFC_KEY_COLLISION": "REJECTED_NFC_KEY_COLLISION",
+    "JSON_NON_FINITE": "REJECTED_NON_FINITE_NUMBER",
+    "JSON_UTF8_SURROGATE": "REJECTED_UTF8_SURROGATE",
+}
+
+
 def _reject_non_finite_constant(token: str) -> Any:
     fail(
         "REJECTED_NON_FINITE_NUMBER",
@@ -2128,6 +2137,20 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
         self.assertEqual(summary["implementation_status"], "NOT_AUTHORIZED")
         self.assertEqual(summary["parsers_status"], "NOT_AUTHORIZED")
         self.assertEqual(summary["freeze_status"], "NOT_AUTHORIZED")
+
+    def test_strict_json_f01_rejects_nfc_overflow_and_surrogate_fail_closed(self) -> None:
+        cases = (
+            ("duplicate_key", '{"a": 1, "a": 2}', "REJECTED_DUPLICATE_KEY"),
+            ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "REJECTED_NFC_KEY_COLLISION"),
+            ("nan_constant", '{"a": NaN}', "REJECTED_NON_FINITE_NUMBER"),
+            ("ieee754_overflow", '{"a": 1e309}', "REJECTED_NON_FINITE_NUMBER"),
+            ("utf8_surrogate", r'{"a": "\ud800"}', "REJECTED_UTF8_SURROGATE"),
+        )
+        for case_name, raw_payload, expected_code in cases:
+            with self.subTest(case=case_name):
+                with self.assertRaises(ConformanceError) as ctx:
+                    _loads_strict_json(raw_payload)
+                self.assertEqual(ctx.exception.code, expected_code)
 
 
 POLYGLOT_MAX_EXTENSIONS = 32

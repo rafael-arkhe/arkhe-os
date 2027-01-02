@@ -2784,3 +2784,74 @@ def test_run_self_test_rejects_non_strict_registry_json(
         run_self_test(registry_path=registry_file)
     assert exc_info.value.invariant_id == "WSS-I07"
     assert exc_info.value.error_code == expected_error_code
+
+
+JUNO_WSS_STRICT_JSON_F01_EXPECTED_CODES: dict[str, str] = {
+    "nfc_collision": "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+    "ieee754_overflow": "ERR_JSON_NON_FINITE_CONSTANT",
+    "utf8_surrogate": "ERR_JSON_UTF8_SURROGATE",
+}
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload", "expected_error_code"),
+    [
+        (
+            "nfc_collision",
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+            JUNO_WSS_STRICT_JSON_F01_EXPECTED_CODES["nfc_collision"],
+        ),
+        (
+            "ieee754_overflow",
+            '{"a": 1e309}',
+            JUNO_WSS_STRICT_JSON_F01_EXPECTED_CODES["ieee754_overflow"],
+        ),
+        (
+            "utf8_surrogate",
+            r'{"a": "\ud800"}',
+            JUNO_WSS_STRICT_JSON_F01_EXPECTED_CODES["utf8_surrogate"],
+        ),
+    ],
+)
+def test_juno_wss_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+    expected_error_code: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1 sob python3 -O: colisão NFC, overflow 1e309 e surrogate."""
+    with pytest.raises(LayerCRejectionError) as exc_info:
+        loads_strict_json_object(
+            raw_payload,
+            invariant_id="WSS-INT-I01",
+            source_label=f"{case_name}.json",
+        )
+    if exc_info.value.invariant_id != "WSS-INT-I01":
+        raise AssertionError(
+            f"{case_name}: invariant_id esperado 'WSS-INT-I01', obtido {exc_info.value.invariant_id!r}"
+        )
+    if exc_info.value.error_code != expected_error_code:
+        raise AssertionError(
+            f"{case_name}: error_code esperado {expected_error_code!r}, "
+            f"obtido {exc_info.value.error_code!r}"
+        )
+
+    vectors_file = tmp_path / f"aos-cp-vectors-f01-{case_name}.json"
+    vectors_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(LayerCRejectionError) as vec_exc:
+        load_canonical_aos_cp_vectors(vectors_path=vectors_file)
+    if vec_exc.value.error_code != expected_error_code:
+        raise AssertionError(
+            f"{case_name} (vectors): esperado {expected_error_code!r}, "
+            f"obtido {vec_exc.value.error_code!r}"
+        )
+
+    registry_file = tmp_path / f"wss-registry-f01-{case_name}.json"
+    registry_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(LayerCRejectionError) as reg_exc:
+        run_self_test(registry_path=registry_file)
+    if reg_exc.value.error_code != expected_error_code:
+        raise AssertionError(
+            f"{case_name} (registry): esperado {expected_error_code!r}, "
+            f"obtido {reg_exc.value.error_code!r}"
+        )

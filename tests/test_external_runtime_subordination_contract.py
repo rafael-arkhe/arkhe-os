@@ -3,7 +3,8 @@
 Valida o contrato JSON Schema Draft 2020-12
 `docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` (Lote 1:
 Execução & Enclave — `SSH_GATEWAY`, `AGENSH`, `E2B`, `OPENHANDS`; Lote 2: Orquestradores
-Agênticos — `LANGGRAPH`, `ADK`, `OPENAI_AGENTS`, `PYDANTIC_AI`) e sua integração em
+Agênticos — `LANGGRAPH`, `ADK`, `OPENAI_AGENTS`, `PYDANTIC_AI`; Lote 3: Multiagente &
+Navegador — `CREWAI`, `BROWSER_USE`) e sua integração em
 `.github/workflows/contracts-guard.yml` sob `python3 -O` (sem depender de `assert`), garantindo:
 - fechamento recursivo `additionalProperties: false` em todos os nós de objeto;
 - subordinação estrita de autoridade sem autoridade ambiental (`ERSC-I01`) e mediação pré-efeito
@@ -14,10 +15,10 @@ Agênticos — `LANGGRAPH`, `ADK`, `OPENAI_AGENTS`, `PYDANTIC_AI`) e sua integra
   (`ERSC-I05`);
 - contenção de egresso e identidade efêmera (`ERSC-I06`) e proveniência com separação de
   verificador independente (`ERSC-I07`);
-- discriminação fechada de controles específicos por perfil e lote nos 8 perfis (`ERSC-I08`);
-- referências estritamente somente-leitura aos contratos Gate G0, `ASFC-v0.1` e
-  `AOS-PQC-TRANSITION-POLICY-v0.1` (`ERSC-I09`) e travas epistêmicas literais
-  `SPECIFIED_DRAFT` / `NOT_AUTHORIZED` (`ERSC-I10`).
+- discriminação fechada de controles específicos por perfil e lote nos 10 perfis (`ERSC-I08`);
+- referências estritamente somente-leitura aos contratos Gate G0, `ASFC-v0.1`,
+  `AOS-NET-CONTAINMENT-001`, `AOS-INTENT-001` e `AOS-PQC-TRANSITION-POLICY-v0.1` (`ERSC-I09`)
+  e travas epistêmicas literais `SPECIFIED_DRAFT` / `NOT_AUTHORIZED` (`ERSC-I10`).
 
 Verificação local obrigatória (fail-closed, sob `python3 -O`):
 `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 python3 -O -m pytest tests/test_external_runtime_subordination_contract.py -v`
@@ -61,7 +62,13 @@ EXPECTED_LOTE2_PROFILES: tuple[str, ...] = (
     "OPENAI_AGENTS",
     "PYDANTIC_AI",
 )
-EXPECTED_ALL_PROFILES: tuple[str, ...] = EXPECTED_LOTE1_PROFILES + EXPECTED_LOTE2_PROFILES
+EXPECTED_LOTE3_PROFILES: tuple[str, ...] = (
+    "CREWAI",
+    "BROWSER_USE",
+)
+EXPECTED_ALL_PROFILES: tuple[str, ...] = (
+    EXPECTED_LOTE1_PROFILES + EXPECTED_LOTE2_PROFILES + EXPECTED_LOTE3_PROFILES
+)
 EXPECTED_ACCEPTED_REVOCATION_MODELS: tuple[str, ...] = (
     "SHARED_AUTHORITY_ORDER",
     "SOURCE_PREPARE_AND_FENCE",
@@ -328,6 +335,54 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
                 "protected_secret_types": ["SecretStr", "SecretBytes"],
             }
         }
+    if profile_id == "CREWAI":
+        return {
+            "crewai_controls": {
+                "a2a_pqc_policy_ref": {
+                    "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+                    "schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+                    "schema_id": (
+                        "https://arkhe.computer/schemas/aos/v1/"
+                        "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+                    ),
+                    "relation": "READ_ONLY_REFERENCE",
+                    "pqc_cutoff_date": "2028-01-01",
+                    "classical_jws_post_cutoff_allowed": False,
+                    "disallowed_post_cutoff_jws_families": ["RS*", "ES*", "PS*"],
+                },
+                "mcp_client_blind_retry_forbidden": True,
+                "mcp_client_retry_requires_idempotency_key": True,
+                "global_schema_cache_isolation_required": True,
+                "shared_mcp_schema_cache_ttl_bypass_allowed": False,
+                "required_mediation_components": [
+                    "ActionGate",
+                    "IDENTITY_BINDING_RECORD",
+                    "AOS-INTENT-001",
+                ],
+            }
+        }
+    if profile_id == "BROWSER_USE":
+        return {
+            "browser_use_controls": {
+                "egress_containment_contract": "AOS-NET-CONTAINMENT-001",
+                "safe_egress_resolver_required": True,
+                "domain_rules_sufficient_as_boundary": False,
+                "documented_domain_rule_limitations": [
+                    "subresources_iframes_data_blob",
+                    "allowed_domains_precedence_over_prohibited_domains",
+                    "dns_rebinding",
+                    "cloud_browsers",
+                ],
+                "covered_execution_surfaces": [
+                    "cli_mcp.py/browser_exec",
+                    "worker.py(http_get/urllib)",
+                    "cdp_and_cloud_adapters",
+                ],
+                "intent_mediation_contract": "AOS-INTENT-001",
+                "idempotency_key_and_outbox_required": True,
+                "retry_policy": "NO_BLIND_RETRY",
+            }
+        }
     raise ValueError(f"Perfil desconhecido para fixture ERSC-v0.1: {profile_id!r}")
 
 
@@ -336,10 +391,20 @@ def _make_valid_record(
     profile_id: str = "SSH_GATEWAY",
     model_id: str = "SHARED_AUTHORITY_ORDER",
 ) -> dict[str, Any]:
-    is_lote2 = profile_id in EXPECTED_LOTE2_PROFILES
-    batch_id = "LOTE_2_AGENTIC_ORCHESTRATORS" if is_lote2 else "LOTE_1_EXECUTION_ENCLAVE"
-    runtime_category = "AGENTIC_ORCHESTRATOR" if is_lote2 else "EXECUTION_ENCLAVE"
-    batch_slug = "lote2" if is_lote2 else "lote1"
+    if profile_id in EXPECTED_LOTE3_PROFILES:
+        batch_id = "LOTE_3_MULTIAGENT_AND_BROWSER"
+        runtime_category = (
+            "MULTIAGENT_ORCHESTRATOR" if profile_id == "CREWAI" else "BROWSER_AUTOMATION"
+        )
+        batch_slug = "lote3"
+    elif profile_id in EXPECTED_LOTE2_PROFILES:
+        batch_id = "LOTE_2_AGENTIC_ORCHESTRATORS"
+        runtime_category = "AGENTIC_ORCHESTRATOR"
+        batch_slug = "lote2"
+    else:
+        batch_id = "LOTE_1_EXECUTION_ENCLAVE"
+        runtime_category = "EXECUTION_ENCLAVE"
+        batch_slug = "lote1"
 
     revocation_model: dict[str, Any] = {
         "model_id": model_id,
@@ -477,7 +542,7 @@ def test_schema_valid_draft_2020_12_and_recursive_closed_objects() -> None:
 
 
 def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> None:
-    """Valida metadados de entrega em 2 lotes (Lote 1 e Lote 2 ativos) e travas epistêmicas."""
+    """Valida metadados de entrega em 3 lotes (Lotes 1, 2 e 3 ativos) e travas epistêmicas."""
     schema = validate_contract_metadata(REPO_ROOT)
     meta = schema["x-arkhe-contract"]
 
@@ -490,16 +555,16 @@ def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> Non
         f"FAIL_CLOSED: short_id inesperado: {meta.get('short_id')!r}",
     )
     _require(
-        meta.get("delivery_strategy") == "INCREMENTAL_TWO_BATCHES",
+        meta.get("delivery_strategy") == "INCREMENTAL_THREE_BATCHES",
         f"FAIL_CLOSED: delivery_strategy inesperado: {meta.get('delivery_strategy')!r}",
     )
 
     active_batches = meta.get("active_batches", [])
     _require(
-        len(active_batches) == 2,
-        f"FAIL_CLOSED: esperados 2 lotes ativos (Lote 1 e Lote 2), obtido {len(active_batches)}",
+        len(active_batches) == 3,
+        f"FAIL_CLOSED: esperados 3 lotes ativos (Lotes 1, 2 e 3), obtido {len(active_batches)}",
     )
-    lote1, lote2 = active_batches[0], active_batches[1]
+    lote1, lote2, lote3 = active_batches[0], active_batches[1], active_batches[2]
     _require(
         lote1.get("batch_id") == "LOTE_1_EXECUTION_ENCLAVE",
         f"FAIL_CLOSED: lote 1 inesperado: {lote1.get('batch_id')!r}",
@@ -529,8 +594,24 @@ def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> Non
         f"FAIL_CLOSED: perfis do Lote 2 divergentes: {lote2.get('profiles')!r}",
     )
     _require(
+        lote3.get("batch_id") == "LOTE_3_MULTIAGENT_AND_BROWSER",
+        f"FAIL_CLOSED: lote 3 inesperado: {lote3.get('batch_id')!r}",
+    )
+    _require(
+        lote3.get("status") == "ACTIVE",
+        f"FAIL_CLOSED: status do Lote 3 inesperado: {lote3.get('status')!r}",
+    )
+    _require(
+        lote3.get("extension_mode") == "IN_PLACE_ZERO_NEW_FILES",
+        f"FAIL_CLOSED: extension_mode do Lote 3 inesperado: {lote3.get('extension_mode')!r}",
+    )
+    _require(
+        tuple(lote3.get("profiles", [])) == EXPECTED_LOTE3_PROFILES,
+        f"FAIL_CLOSED: perfis do Lote 3 divergentes: {lote3.get('profiles')!r}",
+    )
+    _require(
         meta.get("deferred_batches") == [],
-        f"FAIL_CLOSED: deferred_batches deve estar vazio após ativação do Lote 2: "
+        f"FAIL_CLOSED: deferred_batches deve estar vazio após ativação do Lote 3: "
         f"{meta.get('deferred_batches')!r}",
     )
     _require(
@@ -567,8 +648,8 @@ def test_readonly_contract_refs_match_real_files_in_repo() -> None:
         )
 
 
-def test_valid_records_for_all_eight_profiles_and_revocation_models() -> None:
-    """Aceita registros conformes para todos os 8 perfis (Lote 1 e Lote 2) em todos os modelos."""
+def test_valid_records_for_all_ten_profiles_and_revocation_models() -> None:
+    """Aceita registros conformes para todos os 10 perfis (Lotes 1, 2 e 3) em todos os modelos."""
     schema = validate_contract_metadata(REPO_ROOT)
     for profile_id in EXPECTED_ALL_PROFILES:
         for model_id in EXPECTED_ACCEPTED_REVOCATION_MODELS:

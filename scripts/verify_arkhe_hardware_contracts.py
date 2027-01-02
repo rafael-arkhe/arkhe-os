@@ -37,6 +37,11 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from _strict_json_f01 import loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import loads_strict_json_f01
+
+try:
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import SchemaError
 
@@ -491,18 +496,9 @@ class VerificationReport:
         return payload
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"Chave JSON duplicada detectada: {key!r}")
-        result[key] = value
-    return result
-
-
 def _load_json_strict(path: Path) -> dict[str, Any]:
     raw = path.read_text(encoding="utf-8")
-    parsed = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
+    parsed = loads_strict_json_f01(raw)
     if not isinstance(parsed, dict):
         raise ValueError("Documento JSON raiz deve ser um objeto.")
     return parsed
@@ -2098,6 +2094,18 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
 
         _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
 
+    def inject_non_finite_nan_json(root: Path) -> None:
+        (root / CANONICALIZATION_PROFILE_REL).write_text(
+            '{"_f01_nan_probe": NaN}\n',
+            encoding="utf-8",
+        )
+
+    def inject_nfc_key_collision_json(root: Path) -> None:
+        (root / CANONICALIZATION_PROFILE_REL).write_text(
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}' + "\n",
+            encoding="utf-8",
+        )
+
     return [
         ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
         (
@@ -2181,6 +2189,16 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             "literature_ref_agora_2026_factual_drift",
             VIOLATION_LITERATURE_FACTUAL_DRIFT,
             drift_agora_2026_reference,
+        ),
+        (
+            "strict_json_f01_non_finite_nan",
+            "INVALID_JSON_DOCUMENT",
+            inject_non_finite_nan_json,
+        ),
+        (
+            "strict_json_f01_nfc_key_collision",
+            "INVALID_JSON_DOCUMENT",
+            inject_nfc_key_collision_json,
         ),
     ]
 

@@ -38,7 +38,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z", re.ASCII)
 HEX128_RE = re.compile(r"\A[0-9a-f]{128}\Z", re.ASCII)
-SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+SAFE_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z", re.ASCII)
 AUTHORITY_SCOPE = "ED25519_PER_PRINCIPAL_LOCAL_TRUST_STORE_NOT_EXTERNAL_PKI_OR_HSM"
 ANCHOR_DEPLOYMENT_SCOPE = "LOCAL_SIGNED_ANCHOR_FILE_NOT_REMOTE_IMMUTABLE_SERVICE"
 _O_BIN = getattr(os, "O_BINARY", 0)
@@ -92,7 +92,7 @@ def is_hex64(v) -> bool:
 
 
 def validate_identifier(val: str, field_name: str = "id") -> str:
-    if not isinstance(val, str) or not SAFE_ID_RE.match(val):
+    if not isinstance(val, str) or not SAFE_ID_RE.fullmatch(val):
         raise IntegrityError(f"INVALID_IDENTIFIER ({field_name}={val!r})")
     return val
 

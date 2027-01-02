@@ -234,7 +234,9 @@ jobs:
         run: python3 -O -m pytest tests/test_arkhe_qgen_*.py -q
 
       - name: Run ARKHE-HARDWARE contract suites under python3 -O (fail-closed)
-        run: python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q
+        run: |
+          python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q
+          python3 -O -m unittest tests/test_verify_arkhe_hardware_contracts.py
 
       - name: Run ASFC authority serialization and fencing contract suite under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_asfc_authority_fencing_contract.py -v
@@ -292,6 +294,8 @@ jobs:
           cargo test --locked -p arkhe-usf \
             --test aos_json_c14n_1_conformance_test \
             --test arkhe_hardware_c14n_v01_conformance_test \
+            --test hardware_promotion_gate_fc10_test \
+            --test actuator_hil_fail_closed_p4_r1_test \
             --test aos_ucf_adapter_manifest_s0_s2_test \
             --test aos_ucf_adapter_manifest_s0_s9_test \
             --test aos_ucf_boundary_contracts_test \

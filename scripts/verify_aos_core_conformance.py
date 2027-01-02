@@ -1344,7 +1344,7 @@ def _load_ucd_18_nfc_engine(repo_root: Path) -> Any:
     return module.Ucd18NfcEngine.load_verified(table_path)
 
 
-def _polyglot_is_strict_unicode18_nfc(text: str, nfc_engine: Any) -> bool:
+def _is_valid_polyglot_tstr(text: str, nfc_engine: Any) -> bool:
     return "\ufeff" not in text and bool(nfc_engine.is_nfc(text))
 
 
@@ -1362,8 +1362,11 @@ def encode_polyglot_cbor(value: Any, nfc_engine: Any, depth: int = 0) -> bytes:
     if isinstance(value, bytes):
         return enc_cbor_uint(2, len(value)) + value
     if isinstance(value, str):
-        if not _polyglot_is_strict_unicode18_nfc(value, nfc_engine):
-            fail("ERR_CBOR_NON_NFC_UTF8", "string tstr fora de Unicode 18.0.0 NFC ou com BOM")
+        if not _is_valid_polyglot_tstr(value, nfc_engine):
+            fail(
+                "ERR_CBOR_NON_NFC_UTF8",
+                "string tstr com BOM (U+FEFF) ou fora de Unicode 18.0.0 NFC",
+            )
         raw = value.encode("utf-8")
         return enc_cbor_uint(3, len(raw)) + raw
     if isinstance(value, list):
@@ -1463,8 +1466,11 @@ def _decode_polyglot_item(buf: bytes, pos: int, nfc_engine: Any, depth: int) -> 
             text = buf[pos : pos + val].decode("utf-8")
         except UnicodeDecodeError as exc:
             fail("ERR_CBOR_INVALID_UTF8", str(exc))
-        if not _polyglot_is_strict_unicode18_nfc(text, nfc_engine):
-            fail("ERR_CBOR_NON_NFC_UTF8", "string tstr fora de Unicode 18.0.0 NFC ou com BOM")
+        if not _is_valid_polyglot_tstr(text, nfc_engine):
+            fail(
+                "ERR_CBOR_NON_NFC_UTF8",
+                "string tstr com BOM (U+FEFF) ou fora de Unicode 18.0.0 NFC",
+            )
         return text, pos + val
     if major == 4:
         arr: list[Any] = []
@@ -1958,8 +1964,19 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
             f"contagem inválida: pos={pos_count}, neg={neg_count}, n002={n002_verified}, n018={n018_verified}",
         )
 
-    g289_poly = corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
-    if g289_poly.get("status") != POLYGLOT_STATUS_LOCAL or g289_poly.get("byte_length") != 289:
+    if "arkhe_cbor_c14n_1_289b" in corpus["golden_vectors"]:
+        fail(
+            "ERR_POLYGLOT_GOLDEN_289",
+            "chave ambígua arkhe_cbor_c14n_1_289b proibida em arkhe-polyglot-cbor-corpus-v0.1.json",
+        )
+    g289_poly = corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"]
+    if (
+        g289_poly.get("id") != "GOLDEN-ARKHE-CBOR-C14N-1-289B"
+        or g289_poly.get("profile") != "ARKHE-CBOR-C14N-1"
+        or g289_poly.get("map_key_policy") != "int_or_tstr"
+        or g289_poly.get("status") != POLYGLOT_STATUS_LOCAL
+        or g289_poly.get("byte_length") != 289
+    ):
         fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B poliglota")
     g289_poly_raw = bytes.fromhex(g289_poly["cbor_hex"])
     if (
@@ -1971,8 +1988,18 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
     if encode_polyglot_cbor(g289_poly_decoded, nfc_engine) != g289_poly_raw:
         fail("ERR_POLYGLOT_GOLDEN_289", "divergência de round-trip no vetor dourado 289B")
 
-    g289 = golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
-    if g289.get("byte_length") != 289:
+    if "arkhe_cbor_c14n_1_289b" in golden_doc["golden_vectors"]:
+        fail(
+            "ERR_POLYGLOT_GOLDEN_289",
+            "chave ambígua arkhe_cbor_c14n_1_289b proibida em arkhe-polyglot-c14n-001-golden-vectors.json",
+        )
+    g289 = golden_doc["golden_vectors"]["aos_cbor_c14n_1_int_only_289b"]
+    if (
+        g289.get("vector_id") != "GV-ARKHE-CBOR-C14N-1-289B-001"
+        or g289.get("profile") != "AOS-CBOR-C14N-1"
+        or g289.get("map_key_policy") != "int_only"
+        or g289.get("byte_length") != 289
+    ):
         fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B")
     g289_raw = bytes.fromhex(g289["raw_hex"])
     if len(g289_raw) != 289 or hashlib.sha256(g289_raw).hexdigest() != g289["sha256"]:
@@ -2238,7 +2265,9 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
             fail("ERR_PL_MATRIX_LOCK", f"{lock_field} deve permanecer NOT_AUTHORIZED")
 
     gipc_bytes = bytes.fromhex(corpus["golden_vectors"]["arkheipc_153b"]["frame_hex"])
-    g289_bytes = bytes.fromhex(corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["cbor_hex"])
+    g289_bytes = bytes.fromhex(
+        corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"]["cbor_hex"]
+    )
     pl_negs = {
         entry["id"]: bytes.fromhex(entry["frame_hex"])
         for entry in corpus["polyglot_negative_vectors"]
@@ -2278,25 +2307,57 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
         decode_polyglot_cbor(bytes.fromhex("fb3ff0000000000000"), nfc_engine)
 
     def run_t004() -> None:
+        # Limitação residual explícita (APL-B04 permanece OPEN_BLOCKING): Python (Ucd18NfcEngine)
+        # e Rust (unicode-normalization 0.1.26) validam 100% da tabela UCD 18.0.0, mas APL-B04 não
+        # é encerrado integralmente enquanto o verificador Go não integrar o motor UCD 18.0.0 completo.
         _expect_conformance_code(
             lambda: decode_polyglot_cbor(bytes.fromhex("63fffe80"), nfc_engine),
             "ERR_CBOR_INVALID_UTF8",
             "PL-T004.utf8",
         )
-        for label, probe_hex in (
-            ("PL-T004.ucd18", "64d789d788"),
-            ("PL-T004.bom_feff", "63efbbbf"),
-            ("PL-T004.angstrom_212b", "63e284ab"),
-            ("PL-T004.ohm_2126", "63e284a6"),
-            ("PL-T004.o_macron_nfd", "636fcc84"),
-            ("PL-T004.n_acute_nfd", "636ecc81"),
-            ("PL-T004.hangul_jamo_nfd", "66e18480e185a1"),
+        for bom_label, bom_hex in (
+            ("PL-T004.bom_only", "63efbbbf"),
+            ("PL-T004.bom_prefix", "64efbbbf61"),
+            ("PL-T004.bom_embedded", "6561efbbbf62"),
         ):
             _expect_conformance_code(
-                lambda h=probe_hex: decode_polyglot_cbor(bytes.fromhex(h), nfc_engine),
+                lambda h=bom_hex: decode_polyglot_cbor(bytes.fromhex(h), nfc_engine),
                 "ERR_CBOR_NON_NFC_UTF8",
-                label,
+                bom_label,
             )
+        _expect_conformance_code(
+            lambda: encode_polyglot_cbor("\ufeffa", nfc_engine),
+            "ERR_CBOR_NON_NFC_UTF8",
+            "PL-T004.bom_encode",
+        )
+        _expect_conformance_code(
+            lambda: decode_polyglot_cbor(bytes.fromhex("64d789d788"), nfc_engine),
+            "ERR_CBOR_NON_NFC_UTF8",
+            "PL-T004.ucd18",
+        )
+        for non_nfc_label, non_nfc_hex in (
+            ("PL-T004.singleton_angstrom", "63e284ab"),
+            ("PL-T004.singleton_ohm", "63e284a6"),
+            ("PL-T004.o_macron_nfd", "636fcc84"),
+            ("PL-T004.n_acute_nfd", "636ecc81"),
+            ("PL-T004.hangul_jamo_lv_nfd", "66e18480e185a1"),
+            ("PL-T004.hangul_jamo_lvt_nfd", "66eab080e186a8"),
+            ("PL-T004.latin_ext_caron", "636ecc8c"),
+            ("PL-T004.latin_ext_ring", "6361cc8a"),
+            ("PL-T004.latin_ext_ogonek", "6361cca8"),
+            ("PL-T004.latin_ext_horn", "636fcc9b"),
+            ("PL-T004.latin_ext_comma_below", "6373cca6"),
+            ("PL-T004.latin_ext_dot_below", "6361cca3"),
+            ("PL-T004.latin_ext_precomp_acute", "64c3a2cc81"),
+            ("PL-T004.latin_ext_nonblocking_ccc", "6565cc96cc81"),
+        ):
+            _expect_conformance_code(
+                lambda h=non_nfc_hex: decode_polyglot_cbor(bytes.fromhex(h), nfc_engine),
+                "ERR_CBOR_NON_NFC_UTF8",
+                non_nfc_label,
+            )
+        for valid_nfc_hex in ("62c385", "62cea9", "63eab080", "63eab081", "62c588", "62c6a1"):
+            decode_polyglot_cbor(bytes.fromhex(valid_nfc_hex), nfc_engine)
         decode_polyglot_cbor(bytes.fromhex("6365cc81"), nfc_engine)
 
     def run_t005() -> None:
@@ -2492,10 +2553,16 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
             "scripts/verify_aos_core_conformance.py::"
             f"test_polyglot_pl_t001_to_t016_adversarial_matrix#{scenario_id}"
         )
+        expected_go_id = (
+            "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::"
+            f"TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#{scenario_id}"
+        )
         if entry.get("rust_test_id") != expected_rust_id:
             fail("ERR_PL_MATRIX_RUST_ID", f"{scenario_id}: rust_test_id divergente")
         if entry.get("python_test_id") != expected_py_id:
             fail("ERR_PL_MATRIX_PY_ID", f"{scenario_id}: python_test_id divergente")
+        if entry.get("go_test_id") != expected_go_id:
+            fail("ERR_PL_MATRIX_GO_ID", f"{scenario_id}: go_test_id divergente")
         expected_err = entry.get("expected_error_code")
         if not isinstance(expected_err, str) or not expected_err:
             fail("ERR_PL_MATRIX_ERR_CODE", f"{scenario_id}: expected_error_code ausente")

@@ -304,11 +304,16 @@
     }
   ],
   "golden_vectors": {
-    "arkhe_cbor_c14n_1_289b": {
+    "arkhe_cbor_c14n_1_int_or_tstr_289b": {
       "id": "GOLDEN-ARKHE-CBOR-C14N-1-289B",
       "profile": "ARKHE-CBOR-C14N-1",
+      "map_key_policy": "int_or_tstr",
+      "aos_subset_expected_error": "ERR_CBOR_NON_INTEGER_MAP_KEY",
+      "companion_aos_int_only_289b_key": "aos_cbor_c14n_1_int_only_289b",
+      "companion_aos_int_only_289b_vector_id": "GV-ARKHE-CBOR-C14N-1-289B-001",
+      "companion_aos_int_only_289b_sha256": "644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Vetor dourado canonico ARKHE-CBOR-C14N-1 de exatamente 289 bytes com chaves NFC, sonda Unicode 18.0.0, id128, digest256 e mapa interno com chaves inteiras.",
+      "description": "Vetor dourado canonico ARKHE-CBOR-C14N-1 (int_or_tstr) de exatamente 289 bytes com chaves tstr NFC, sonda Unicode 18.0.0, id128, digest256 e mapa interno com chaves inteiras (rejeitado em AOS-CBOR-C14N-1 com ERR_CBOR_NON_INTEGER_MAP_KEY).",
       "byte_length": 289,
       "cbor_hex": "aa63736571182a646d657461a3016861726b68652d6f73026d706f6c79676c6f742d76302e3103850017181819010020646e6f7465784761726b68652d706f6c79676c6f742d63626f722d6331346e2d312d676f6c64656e2d78787878787878787878787878787878787878787878787878787878787878787878787878656964313238500194b1a0000170008000000000000001667375627365746f414f532d43424f522d4331344e2d316770726f66696c657141524b48452d43424f522d4331344e2d3167756e69636f64656631382e302e30696469676573743235365820110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9696e65675f636865636b27696e66635f70726f62656a636166c3a92dd788d789",
       "sha256": "01cb27e2171a5be1854115207f007889d608f2cdf5a1dd5cb63d623fe4a80aab"

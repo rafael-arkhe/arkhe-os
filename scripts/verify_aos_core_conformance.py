@@ -38,6 +38,27 @@ from cryptography.hazmat.backends.openssl import backend as openssl_backend
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 try:
+    from _strict_json_f01 import (
+        CODE_JSON_DUPLICATE_KEY,
+        CODE_JSON_INVALID,
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import (
+        CODE_JSON_DUPLICATE_KEY,
+        CODE_JSON_INVALID,
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+
+try:
     import nacl
     from nacl.exceptions import BadSignatureError
     from nacl.signing import VerifyKey as NaclVerifyKey
@@ -606,37 +627,21 @@ def compute_effect_hash(rec_raw: bytes) -> bytes:
 
 
 _CORE_STRICT_JSON_ERROR_CODES: dict[str, str] = {
-    "JSON_INVALID": "REJECTED_INVALID_JSON",
-    "JSON_DUPLICATE_KEY": "REJECTED_DUPLICATE_KEY",
-    "JSON_NFC_KEY_COLLISION": "REJECTED_NFC_KEY_COLLISION",
-    "JSON_NON_FINITE": "REJECTED_NON_FINITE_NUMBER",
-    "JSON_UTF8_SURROGATE": "REJECTED_UTF8_SURROGATE",
+    CODE_JSON_INVALID: "REJECTED_INVALID_JSON",
+    CODE_JSON_DUPLICATE_KEY: "REJECTED_DUPLICATE_KEY",
+    CODE_JSON_NFC_KEY_COLLISION: "REJECTED_NFC_KEY_COLLISION",
+    CODE_JSON_NON_FINITE: "REJECTED_NON_FINITE_NUMBER",
+    CODE_JSON_UTF8_SURROGATE: "REJECTED_UTF8_SURROGATE",
 }
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    fail(
-        "REJECTED_NON_FINITE_NUMBER",
-        f"constante numérica não finita proibida em JSON: '{token}'",
-    )
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in out:
-            fail("REJECTED_DUPLICATE_KEY", f"chave duplicada em JSON: '{key}'")
-        out[key] = value
-    return out
-
-
 def _loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
-    return json.loads(
-        raw,
-        object_pairs_hook=_reject_duplicate_keys,
-        parse_constant=_reject_non_finite_constant,
-    )
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT."""
+    try:
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
+        code = _CORE_STRICT_JSON_ERROR_CODES.get(exc.code, "REJECTED_INVALID_JSON")
+        fail(code, exc.message)
 
 
 def _detect_rustc_version(repo_root: Path) -> str:
@@ -2111,7 +2116,7 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
     def test_arkheipc_revoked_header_lengths_and_oversized_payload_rejected(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
         nfc_engine = _load_ucd_18_nfc_engine(repo_root)
-        corpus = json.loads(
+        corpus = _loads_strict_json(
             (repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json").read_text(
                 encoding="utf-8"
             )

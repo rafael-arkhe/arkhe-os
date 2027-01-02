@@ -49,6 +49,27 @@ except ImportError:
     NaclVerifyKey = None  # type: ignore[assignment]
     HAS_PYNACL = False
 
+try:
+    from _strict_json_f01 import (
+        CODE_JSON_DUPLICATE_KEY,
+        CODE_JSON_INVALID,
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import (
+        CODE_JSON_DUPLICATE_KEY,
+        CODE_JSON_INVALID,
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+
 
 CANONICAL_AAD = b"ARKHE-AOS-AUTH-001-v1"
 CANONICAL_AAD_HEX = "41524b48452d414f532d415554482d3030312d7631"
@@ -605,29 +626,22 @@ def compute_effect_hash(rec_raw: bytes) -> bytes:
     return hashlib.sha256(EFFECT_DOMAIN + b"\x00" + preimage).digest()
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    fail(
-        "REJECTED_NON_FINITE_NUMBER",
-        f"constante numérica não finita proibida em JSON: '{token}'",
-    )
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in out:
-            fail("REJECTED_DUPLICATE_KEY", f"chave duplicada em JSON: '{key}'")
-        out[key] = value
-    return out
+_STRICT_JSON_F01_CODE_MAP: dict[str, str] = {
+    CODE_JSON_DUPLICATE_KEY: "REJECTED_DUPLICATE_KEY",
+    CODE_JSON_NFC_KEY_COLLISION: "REJECTED_NFC_KEY_COLLISION",
+    CODE_JSON_NON_FINITE: "REJECTED_NON_FINITE_NUMBER",
+    CODE_JSON_UTF8_SURROGATE: "REJECTED_LONE_SURROGATE",
+    CODE_JSON_INVALID: "REJECTED_JSON_SYNTAX",
+}
 
 
 def _loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
-    return json.loads(
-        raw,
-        object_pairs_hook=_reject_duplicate_keys,
-        parse_constant=_reject_non_finite_constant,
-    )
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT `scripts/_strict_json_f01.py`."""
+    try:
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
+        code = _STRICT_JSON_F01_CODE_MAP.get(exc.code, exc.code)
+        raise ConformanceError(code, exc.message) from exc
 
 
 def _detect_rustc_version(repo_root: Path) -> str:
@@ -2102,7 +2116,7 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
     def test_arkheipc_revoked_header_lengths_and_oversized_payload_rejected(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
         nfc_engine = _load_ucd_18_nfc_engine(repo_root)
-        corpus = json.loads(
+        corpus = _loads_strict_json(
             (repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json").read_text(
                 encoding="utf-8"
             )

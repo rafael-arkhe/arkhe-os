@@ -755,3 +755,60 @@ def test_qg6_observatory_consolidated_rules_and_srq_pointer_fail_closed(tmp_path
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_srq_section_2_3_qg6_consolidation(tmp_path)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r\n"])
+@pytest.mark.parametrize(
+    ("label", "entry_factory", "mutator"),
+    [
+        (
+            "previous_entry_digest",
+            _valid_ai_hypothesis_entry,
+            lambda e, s: e.__setitem__("previous_entry_digest", "sha256:" + "0" * 64 + s),
+        ),
+        (
+            "entry_digest_blake3",
+            _valid_ai_hypothesis_entry,
+            lambda e, s: e.__setitem__("entry_digest", "blake3:" + "c" * 64 + s),
+        ),
+        (
+            "experimental_raw_data_digest",
+            _valid_experimental_evidence_entry,
+            lambda e, s: e["payload"].__setitem__("raw_data_digest", "sha256:" + "d" * 64 + s),
+        ),
+        (
+            "recorded_at_utc",
+            _valid_ai_hypothesis_entry,
+            lambda e, s: e.__setitem__("recorded_at_utc", "2026-12-30T10:15:00Z" + s),
+        ),
+    ],
+)
+def test_qgen_evidence_schema_rejects_trailing_newlines(
+    label: str,
+    entry_factory: Any,
+    mutator: Any,
+    suffix: str,
+) -> None:
+    """Rejeita \\n e \\r\\n finais diretamente em Draft202012Validator sem format_checker."""
+    try:
+        from jsonschema import Draft202012Validator
+        from referencing import Registry, Resource
+    except ImportError:
+        pytest.fail("FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente")
+
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    provenance_schema = json.loads(
+        (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8")
+    )
+    Draft202012Validator.check_schema(schema)
+    registry = Registry().with_resource(
+        uri=EXPECTED_PROVENANCE_REF,
+        resource=Resource.from_contents(provenance_schema),
+    )
+    validator = Draft202012Validator(schema, registry=registry)
+
+    entry = copy.deepcopy(entry_factory())
+    mutator(entry, suffix)
+    errors = list(validator.iter_errors(entry))
+    if not errors:
+        pytest.fail(f"FAIL_CLOSED: bypass por quebra de linha final ({suffix!r}) aceito em {label}")

@@ -737,9 +737,7 @@ def _resolve_impacted_contract_paths(
         asi_conformance_schema_path
         if asi_conformance_schema_path is not None
         else (repo_root / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL),
-        ersc_schema_path
-        if ersc_schema_path is not None
-        else (repo_root / DEFAULT_ERSC_SCHEMA_REL),
+        ersc_schema_path if ersc_schema_path is not None else (repo_root / DEFAULT_ERSC_SCHEMA_REL),
     )
 
 
@@ -818,10 +816,7 @@ def _validate_ersc_pqc_binding(
         return
 
     ro_ref_enum = (
-        defs.get("ReadonlyContractRef", {})
-        .get("properties", {})
-        .get("contract_id", {})
-        .get("enum")
+        defs.get("ReadonlyContractRef", {}).get("properties", {}).get("contract_id", {}).get("enum")
     )
     if not isinstance(ro_ref_enum, list) or CONTRACT_ID not in ro_ref_enum:
         violations.append(

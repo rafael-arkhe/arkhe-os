@@ -1280,3 +1280,131 @@ def test_asfc_verifier_rejects_snapshot_only_and_stale_generation_fail_closed(
             "STALE_GENERATION_FORBIDDEN" in stale_codes,
             f"código STALE_GENERATION_FORBIDDEN ausente para gen={bad_gen}: {stale_codes!r}",
         )
+
+
+def test_readonly_contract_refs_asfc_and_ersc_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor obrigatório (-O): falha se referências read-only ASFC-v0.1/ERSC-v0.1 forem removidas ou adulteradas."""
+    schema, schema_sha = verifier.load_strict_json_file(SCHEMA_PATH)
+    meta = schema["x-aos-contract"]
+
+    # 1. Positivo: catálogo fechado de 11 contratos permanece intacto e readonly_contract_refs registra ASFC-v0.1 e ERSC-v0.1.
+    _require(
+        len(meta["closed_contracts"]) == 11,
+        f"closed_contracts deve permanecer em 11 itens, obtido {len(meta['closed_contracts'])}",
+    )
+    _require(
+        meta.get("readonly_contract_refs") == list(verifier.EXPECTED_READONLY_CONTRACT_REFS),
+        "x-aos-contract.readonly_contract_refs diverge do registro canônico ASFC-v0.1/ERSC-v0.1",
+    )
+
+    # 2. Positivo: CLI --check-schema e --self-test sob python3 -O validam schema, disco e casos negativos.
+    proc_schema = _run_cli_optimized("--check-schema", "--json")
+    _require(
+        proc_schema.returncode == 0,
+        f"--check-schema falhou sob -O: {proc_schema.stdout}\n{proc_schema.stderr}",
+    )
+    _require(json.loads(proc_schema.stdout)["passed"] is True, "--check-schema deve passar")
+
+    proc_st = _run_cli_optimized("--self-test", "--json")
+    _require(
+        proc_st.returncode == 0,
+        f"--self-test falhou sob -O: {proc_st.stdout}\n{proc_st.stderr}",
+    )
+    st_cases = {
+        item["case_id"]: item for item in json.loads(proc_st.stdout)["self_test_summary"]["cases"]
+    }
+    for case_id in (
+        "negative_readonly_contract_ref_missing_ersc",
+        "negative_readonly_contract_ref_gate_g0_mutation_true",
+        "negative_readonly_contract_ref_relation_mutable",
+    ):
+        _require(case_id in st_cases, f"caso obrigatório ausente no --self-test: {case_id}")
+        entry = st_cases[case_id]
+        _require(entry["passed"] is True, f"caso {case_id} não passou: {entry!r}")
+        _require(
+            verifier.CODE_READONLY_CONTRACT_REF_INVALID in entry["observed_codes"],
+            f"caso {case_id} deve emitir {verifier.CODE_READONLY_CONTRACT_REF_INVALID}: {entry!r}",
+        )
+
+    # 3. Positivo: HOMOLOGATION-REPORT com e sem campo opcional readonly_contract_refs é aceito.
+    report_with_refs = verifier.build_self_test_report_fixture(verified=False)
+    rep_ok_with = verifier.verify_homologation_report(
+        schema,
+        report_with_refs,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    _require(
+        rep_ok_with.passed is True,
+        f"report com readonly_contract_refs falhou: {rep_ok_with.violations}",
+    )
+
+    report_without_refs = copy.deepcopy(report_with_refs)
+    report_without_refs.pop("readonly_contract_refs", None)
+    rep_ok_without = verifier.verify_homologation_report(
+        schema,
+        report_without_refs,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    _require(
+        rep_ok_without.passed is True,
+        f"report legado sem campo opcional readonly_contract_refs falhou: {rep_ok_without.violations}",
+    )
+
+    # 4. Negativo: adulterar x-aos-contract.readonly_contract_refs falha fechado em --check-schema.
+    tampered_schema = copy.deepcopy(schema)
+    tampered_schema["x-aos-contract"]["readonly_contract_refs"] = [
+        tampered_schema["x-aos-contract"]["readonly_contract_refs"][0]
+    ]
+    tampered_schema_path = tmp_path / "homologation_missing_ersc_ref.schema.json"
+    tampered_schema_path.write_text(json.dumps(tampered_schema, indent=2), encoding="utf-8")
+    proc_bad_schema = _run_cli_optimized(
+        "--schema", str(tampered_schema_path), "--check-schema", "--json"
+    )
+    _require(
+        proc_bad_schema.returncode == 1,
+        "schema sem ERSC-v0.1 em readonly_contract_refs deve falhar",
+    )
+    bad_schema_codes = {item["code"] for item in json.loads(proc_bad_schema.stdout)["violations"]}
+    _require(
+        verifier.CODE_READONLY_CONTRACT_REF_INVALID in bad_schema_codes,
+        f"esperado READONLY_CONTRACT_REF_INVALID, obtido {bad_schema_codes!r}",
+    )
+
+    # 5. Negativo: repo sem schema ERSC-v0.1 em disco ou sem referência em .md falha fechado.
+    fake_repo = tmp_path / "fake_repo"
+    contracts_dir = fake_repo / "docs/contracts"
+    contracts_dir.mkdir(parents=True)
+    (contracts_dir / "AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json").write_text(
+        SCHEMA_PATH.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (contracts_dir / "AOS-HOMOLOGATION-PACKAGE-v0.1.md").write_text(
+        "# Doc sem referencias\n", encoding="utf-8"
+    )
+    proc_missing_disk = _run_cli_optimized(
+        "--repo-root", str(fake_repo), "--check-schema", "--json"
+    )
+    _require(proc_missing_disk.returncode == 1, "repo sem ASFC/ERSC em disco deve falhar fechado")
+    disk_codes = {item["code"] for item in json.loads(proc_missing_disk.stdout)["violations"]}
+    _require(
+        verifier.CODE_READONLY_CONTRACT_REF_INVALID in disk_codes,
+        f"esperado READONLY_CONTRACT_REF_INVALID em disco, obtido {disk_codes!r}",
+    )
+
+    # 6. Negativo: campo desconhecido dentro de readonly_contract_refs no report é rejeitado (additionalProperties: false).
+    report_unknown = copy.deepcopy(report_with_refs)
+    report_unknown["readonly_contract_refs"][0]["unexpected_attr"] = True
+    rep_bad_unknown = verifier.verify_homologation_report(
+        schema,
+        report_unknown,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    _require(
+        rep_bad_unknown.passed is False, "campo desconhecido em readonly_contract_refs deve falhar"
+    )
+    _require(
+        "UNKNOWN_FIELD_REJECTED" in _violation_codes(rep_bad_unknown),
+        f"esperado UNKNOWN_FIELD_REJECTED, obtido {_violation_codes(rep_bad_unknown)!r}",
+    )

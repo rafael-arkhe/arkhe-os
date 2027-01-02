@@ -35,6 +35,7 @@
     "access_mode": "READ_ONLY",
     "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
     "canonical_asfc_schema_mutated": false,
+    "gate_g0_mutation_allowed": false,
     "authority_state_machine": "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)",
     "bound_invariants": [
       "ASFC-I01",
@@ -93,10 +94,13 @@
       }
     },
     "epistemic_locks": {
+      "epistemic_status": "SPECIFIED_DRAFT",
       "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
-      "IMPLEMENTATION": "IMPLEMENTATION_NOT_AUTHORIZED"
+      "FORMAL_VERIFICATION": "NOT_PERFORMED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
     },
-    "semantics": "Referência estritamente somente leitura ao contrato ASFC-v0.1 (Delta RA-01.2), mapeando revocation_binding.revocation_epoch (P2) e SYNCHRONOUS_AUTHORITATIVE (P2/P4) para AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I06), rejeitando SNAPSHOT_ONLY (REVOCATION_COVERAGE_NOT_ESTABLISHED) e preservando CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED e IMPLEMENTATION_NOT_AUTHORIZED sem mutar o schema canônico de dHi93Ie89Sc."
+    "semantics": "Referência estritamente somente leitura ao contrato fechado ASFC-v0.1 (ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1, Delta RA-01.2), mapeando revocation_binding.revocation_epoch (P2) e SYNCHRONOUS_AUTHORITATIVE (P2/P4) para AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I06), rejeitando SNAPSHOT_ONLY (REVOCATION_COVERAGE_NOT_ESTABLISHED), cobrindo ExecutionFence (FENCING != ROLLBACK) e quarentena/reconciliação de EFFECT_STATE_UNKNOWN sem retry cego, preservando travas epistêmicas literais (CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED) sem mutar o schema canônico de dHi93Ie89Sc nem contratos Gate G0."
   },
   "aos_pqc_transition_policy_ref": {
     "target_contract": "AOS-PQC-TRANSITION-POLICY-v0.1",
@@ -131,6 +135,15 @@
     "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
     "canonical_asfc_schema_mutated": false,
     "gate_g0_mutation_allowed": false,
+    "authority_state_machine": "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)",
+    "bound_invariants": [
+      "ASFC-I01",
+      "ASFC-I02",
+      "ASFC-I03",
+      "ASFC-I04",
+      "ASFC-I05",
+      "ASFC-I06"
+    ],
     "accepted_revocation_models": [
       "SHARED_AUTHORITY_ORDER",
       "SOURCE_PREPARE_AND_FENCE",
@@ -139,6 +152,46 @@
     "rejected_revocation_models": {
       "SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"
     },
+    "android17_plane_mappings": {
+      "revocation_epoch_binding": {
+        "source_planes": [
+          "P2"
+        ],
+        "source_field": "revocation_binding.revocation_epoch",
+        "target_construct": "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)",
+        "target_field": "authority_state_machine.authority_epoch",
+        "invariants": [
+          "ASFC-I01",
+          "ASFC-I02",
+          "ASFC-I03",
+          "ASFC-I04",
+          "ASFC-I05",
+          "ASFC-I06"
+        ]
+      },
+      "synchronous_revocation_binding": {
+        "source_planes": [
+          "P2",
+          "P4"
+        ],
+        "source_mode": "SYNCHRONOUS_AUTHORITATIVE",
+        "target_construct": "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)",
+        "accepted_revocation_models": [
+          "SHARED_AUTHORITY_ORDER",
+          "SOURCE_PREPARE_AND_FENCE",
+          "AUTHORITY_INGESTION_ORDER"
+        ],
+        "snapshot_only_rejected_with": "REVOCATION_COVERAGE_NOT_ESTABLISHED",
+        "invariants": [
+          "ASFC-I01",
+          "ASFC-I02",
+          "ASFC-I03",
+          "ASFC-I04",
+          "ASFC-I05",
+          "ASFC-I06"
+        ]
+      }
+    },
     "epistemic_locks": {
       "epistemic_status": "SPECIFIED_DRAFT",
       "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
@@ -146,7 +199,7 @@
       "IMPLEMENTATION": "NOT_AUTHORIZED",
       "FREEZE": "NOT_AUTHORIZED"
     },
-    "semantics": "Referência estritamente somente leitura ao contrato fechado ASFC-v0.1 (ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1, Delta RA-01.2) cobrindo serialização de autoridade, modelos aceitos de revogação (rejeitando SNAPSHOT_ONLY), ExecutionFence (FENCING != ROLLBACK) e quarentena/reconciliação de EFFECT_STATE_UNKNOWN sem retry cego, preservando travas epistêmicas literais e sem mutar o schema canônico nem contratos Gate G0."
+    "semantics": "Referência estritamente somente leitura ao contrato fechado ASFC-v0.1 (ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1, Delta RA-01.2), mapeando revocation_binding.revocation_epoch (P2) e SYNCHRONOUS_AUTHORITATIVE (P2/P4) para AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I06), rejeitando SNAPSHOT_ONLY (REVOCATION_COVERAGE_NOT_ESTABLISHED), cobrindo ExecutionFence (FENCING != ROLLBACK) e quarentena/reconciliação de EFFECT_STATE_UNKNOWN sem retry cego, preservando travas epistêmicas literais (CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED) sem mutar o schema canônico de dHi93Ie89Sc nem contratos Gate G0."
   },
   "epistemic_policy": {
     "fail_closed_default": true,

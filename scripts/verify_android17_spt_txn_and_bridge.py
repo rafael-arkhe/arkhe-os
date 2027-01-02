@@ -920,6 +920,14 @@ def validate_bridge_parity(
                     "canonical_asfc_schema_mutated deve ser estritamente false",
                 )
             )
+        if asfc_ref.get("gate_g0_mutation_allowed") is not False:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/gate_g0_mutation_allowed",
+                    "gate_g0_mutation_allowed deve ser estritamente false",
+                )
+            )
         if asfc_ref.get("authority_state_machine") != AOS_ASFC_STATE_MACHINE:
             violations.append(
                 SptTxnViolation(
@@ -998,19 +1006,49 @@ def validate_bridge_parity(
                 )
 
         asfc_locks = asfc_ref.get("epistemic_locks")
+        expected_schema_locks = (
+            asfc_x_arkhe.get("epistemic_locks") if isinstance(asfc_x_arkhe, dict) else None
+        )
         if (
             not isinstance(asfc_locks, dict)
             or asfc_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
-            or asfc_locks.get("IMPLEMENTATION") != "IMPLEMENTATION_NOT_AUTHORIZED"
+            or asfc_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED"
+            or asfc_locks.get("FREEZE") != "NOT_AUTHORIZED"
+            or (isinstance(expected_schema_locks, dict) and asfc_locks != expected_schema_locks)
         ):
             violations.append(
                 SptTxnViolation(
                     AND_SPT_BRIDGE_PARITY_MISMATCH,
                     "/aos_asfc_serialization_fencing_ref/epistemic_locks",
                     "epistemic_locks em aos_asfc_serialization_fencing_ref deve preservar "
-                    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED e IMPLEMENTATION_NOT_AUTHORIZED",
+                    "paridade literal com ASFC-v0.1 (CROSS_CONTRACT_SEMANTIC_CONSISTENCY="
+                    "NOT_ESTABLISHED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED)",
                 )
             )
+
+    asfc_alias_ref = bridge_mapping.get("asfc_v01_ref")
+    if not isinstance(asfc_alias_ref, dict):
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_BRIDGE_PARITY_MISMATCH,
+                "/asfc_v01_ref",
+                "bloco read-only transitório asfc_v01_ref ausente no bridge mapping",
+            )
+        )
+    elif isinstance(asfc_ref, dict) and asfc_alias_ref != asfc_ref:
+        differing_keys = sorted(
+            key
+            for key in (set(asfc_ref.keys()) | set(asfc_alias_ref.keys()))
+            if asfc_ref.get(key) != asfc_alias_ref.get(key)
+        )
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_BRIDGE_PARITY_MISMATCH,
+                "/asfc_v01_ref",
+                "igualdade estrita violada entre aos_asfc_serialization_fencing_ref e "
+                f"asfc_v01_ref (campos divergentes: {', '.join(differing_keys)})",
+            )
+        )
 
     return violations
 
@@ -1796,6 +1834,30 @@ def run_self_test(
             expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
             observed_valid=n10_ok,
             observed_codes=n10_codes,
+        )
+    )
+
+    # 12b. Negativo 10b: divergência entre aos_asfc_serialization_fencing_ref e asfc_v01_ref
+    tampered_asfc_alias_bridge = copy.deepcopy(bridge_mapping)
+    alias_ref_obj = tampered_asfc_alias_bridge.get("asfc_v01_ref")
+    if isinstance(alias_ref_obj, dict):
+        alias_locks = alias_ref_obj.get("epistemic_locks")
+        if isinstance(alias_locks, dict):
+            alias_locks["IMPLEMENTATION"] = "IMPLEMENTATION_NOT_AUTHORIZED"
+        else:
+            alias_ref_obj["epistemic_locks"] = {"IMPLEMENTATION": "IMPLEMENTATION_NOT_AUTHORIZED"}
+    n10b_ok, n10b_codes = _run_payload_case(
+        _sample_valid_spt_payload(algorithm="ML-DSA-65", with_pqc_compliance=True),
+        eval_date="2028-01-01",
+        bridge_override=tampered_asfc_alias_bridge,
+    )
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_asfc_v01_ref_parity_drift",
+            expected_valid=False,
+            expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
+            observed_valid=n10b_ok,
+            observed_codes=n10b_codes,
         )
     )
 

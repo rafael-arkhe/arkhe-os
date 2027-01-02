@@ -157,7 +157,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         summary = payload["self_test_summary"]
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
-        self.assertEqual(summary["cases_total"], 16)
+        self.assertEqual(summary["cases_total"], 20)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
 
     def test_rejects_missing_and_extra_agi_go_schema(self) -> None:
@@ -460,6 +460,57 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             containment_refs["AOS-AUTH-001"] = containment_refs["AOS-RECOVERY-001"]
             containment_path.write_text(json.dumps(containment_doc, indent=2), encoding="utf-8")
 
+        def mutate_b02_missing_required_artifact(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B02":
+                    entry["required_artifacts"] = [
+                        item
+                        for item in entry["required_artifacts"]
+                        if item != "docs/contracts/AOS-AUTH-001.schema.json"
+                    ]
+                    break
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_b01_duplicate_and_extra_required_artifact(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B01":
+                    entry["required_artifacts"].append("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
+                    entry["required_artifacts"].append("docs/contracts/AOS-AUTH-001.schema.json")
+                    break
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_b06_phase_gate_f0_and_b18_invalid(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B06":
+                    entry["phase_gate"] = "F0"
+                elif entry.get("id") == "AGI-GO-B18":
+                    entry["phase_gate"] = "F1"
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_invariant_and_threat_broken_traceability(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            doc["invariants"][0]["threat_ids"] = []
+            doc["invariants"][1]["module_ids"].append("M99")
+            doc["threats"][0]["invariant_ids"] = ["AGI-GO-I99"]
+            doc["threats"][1]["expected_evidence_artifact"] = ""
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_states_and_correspondence_table(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            mapping = doc["x-aos-contract"]["aaca_epistemic_mapping"]
+            mapping["aaca_states"] = mapping["aaca_states"][:-1]
+            mapping["non_progressive_aaca_states"] = ["BLOCKED"]
+            mapping["correspondence_table"]["SPECIFIED"] = ["HOMOLOGATED"]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
         cases = (
             (
                 "epistemic_label_enum_drift",
@@ -526,6 +577,36 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                 mutate_non_canonical_immutable_ref_key_and_target_mismatch,
                 "IMMUTABLE_REF_UNRESOLVED",
                 "chave não canônica",
+            ),
+            (
+                "b02_missing_required_artifact",
+                mutate_b02_missing_required_artifact,
+                "REQUIRED_ARTIFACT_MISSING",
+                "omitido(s) de required_artifacts",
+            ),
+            (
+                "b01_duplicate_and_extra_required_artifact",
+                mutate_b01_duplicate_and_extra_required_artifact,
+                "BLOCKER_INVENTORY_MISMATCH",
+                "artefato duplicado em required_artifacts",
+            ),
+            (
+                "b06_phase_gate_f0_and_b18_invalid",
+                mutate_b06_phase_gate_f0_and_b18_invalid,
+                "BLOCKER_INVENTORY_MISMATCH",
+                "phase_gate pós-F0 inválido",
+            ),
+            (
+                "invariant_and_threat_broken_traceability",
+                mutate_invariant_and_threat_broken_traceability,
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                "invariants[AGI-GO-I01].threat_ids",
+            ),
+            (
+                "aaca_states_and_correspondence_table_drift",
+                mutate_aaca_states_and_correspondence_table,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "proíbe auto-homologação",
             ),
         )
 

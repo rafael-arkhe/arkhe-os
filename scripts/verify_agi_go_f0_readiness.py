@@ -917,6 +917,18 @@ def check_f0_blockers_b01_b05_inventory(
                     f"{bid}: phase_gate deve ser 'F0', encontrado {phase_gate!r}",
                 )
             )
+        elif not is_f0_blocker and (
+            not isinstance(phase_gate, str)
+            or phase_gate == "F0"
+            or phase_gate not in EXPECTED_POST_F0_PHASE_GATES
+        ):
+            violations.append(
+                Violation(
+                    "BLOCKER_INVENTORY_MISMATCH",
+                    f"{bid}: phase_gate pós-F0 inválido (proibido 'F0' ou fora de "
+                    f"{sorted(EXPECTED_POST_F0_PHASE_GATES)!r}), encontrado {phase_gate!r}",
+                )
+            )
 
         status = entry.get("status")
         if status != EXPECTED_BLOCKER_STATUS:
@@ -960,21 +972,43 @@ def check_f0_blockers_b01_b05_inventory(
             continue
 
         req_artifacts = entry.get("required_artifacts")
+        expected_req_artifacts = EXPECTED_F0_BLOCKER_REQUIRED_ARTIFACTS.get(bid, ())
+        expected_req_set = set(expected_req_artifacts)
         blocker_artifact_entries: list[dict[str, str]] = []
         if not isinstance(req_artifacts, list) or not req_artifacts:
             violations.append(
                 Violation(
                     "REQUIRED_ARTIFACT_MISSING",
-                    f"{bid}: required_artifacts ausente ou vazio",
+                    f"{bid}: required_artifacts ausente ou vazio "
+                    f"(esperados {len(expected_req_artifacts)} artefatos canônicos)",
                 )
             )
         else:
+            seen_artifacts: set[str] = set()
             for rel_artifact in req_artifacts:
                 if not _is_safe_relative_artifact_path(rel_artifact):
                     violations.append(
                         Violation(
                             "REQUIRED_ARTIFACT_MISSING",
                             f"{bid}: caminho de artefato obrigatório inválido: {rel_artifact!r}",
+                        )
+                    )
+                    continue
+                if rel_artifact in seen_artifacts:
+                    violations.append(
+                        Violation(
+                            "BLOCKER_INVENTORY_MISMATCH",
+                            f"{bid}: artefato duplicado em required_artifacts: {rel_artifact!r}",
+                        )
+                    )
+                    continue
+                seen_artifacts.add(rel_artifact)
+                if rel_artifact not in expected_req_set:
+                    violations.append(
+                        Violation(
+                            "BLOCKER_INVENTORY_MISMATCH",
+                            f"{bid}: artefato não registrado no inventário fechado "
+                            f"required_artifacts: {rel_artifact!r}",
                         )
                     )
                     continue
@@ -991,6 +1025,15 @@ def check_f0_blockers_b01_b05_inventory(
                         "path": rel_artifact,
                         "sha256": artifact_hashes[rel_artifact],
                     }
+                )
+            missing_req_artifacts = sorted(expected_req_set - seen_artifacts)
+            if missing_req_artifacts:
+                violations.append(
+                    Violation(
+                        "REQUIRED_ARTIFACT_MISSING",
+                        f"{bid}: artefato(s) obrigatório(s) omitido(s) de required_artifacts: "
+                        f"{missing_req_artifacts}",
+                    )
                 )
 
         blocker_records.append(
@@ -1095,6 +1138,140 @@ def _validate_closed_id_inventory(
     return len(seen_ids & expected_set)
 
 
+def _validate_non_empty_canonical_id_refs(
+    owner_label: str,
+    field_name: str,
+    raw_refs: Any,
+    allowed_ids: frozenset[str],
+    violations: list[Violation],
+) -> None:
+    """Exige lista não vazia de referências únicas pertencentes a um conjunto fechado de IDs."""
+    if (
+        not isinstance(raw_refs, list)
+        or not raw_refs
+        or not all(isinstance(item, str) and item.strip() for item in raw_refs)
+    ):
+        violations.append(
+            Violation(
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                f"{owner_label}.{field_name}: deve ser lista não vazia de IDs canônicos",
+            )
+        )
+        return
+
+    seen: set[str] = set()
+    for ref_id in raw_refs:
+        if ref_id in seen:
+            violations.append(
+                Violation(
+                    "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                    f"{owner_label}.{field_name}: identificador duplicado: {ref_id!r}",
+                )
+            )
+            continue
+        seen.add(ref_id)
+        if ref_id not in allowed_ids:
+            violations.append(
+                Violation(
+                    "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                    f"{owner_label}.{field_name}: identificador não canônico: {ref_id!r}",
+                )
+            )
+
+
+def _validate_invariants_and_threats_traceability(
+    matrix_doc: dict[str, Any],
+    violations: list[Violation],
+) -> None:
+    """Valida rastreabilidade interna obrigatória dos 12 invariants e 20 threats."""
+    allowed_invariants = frozenset(EXPECTED_INVARIANT_IDS)
+    allowed_threats = frozenset(EXPECTED_THREAT_IDS)
+    allowed_modules = frozenset(EXPECTED_MODULE_IDS)
+    allowed_contracts = frozenset(EXPECTED_CONTRACT_SCHEMA_IDS)
+    allowed_test_categories = frozenset(EXPECTED_TEST_CATEGORY_IDS)
+    allowed_blockers = frozenset(EXPECTED_ALL_BLOCKER_IDS)
+
+    raw_invariants = matrix_doc.get("invariants")
+    if isinstance(raw_invariants, list):
+        for idx, entry in enumerate(raw_invariants):
+            if not isinstance(entry, dict):
+                continue
+            inv_id = entry.get("id")
+            owner = (
+                f"invariants[{inv_id}]"
+                if isinstance(inv_id, str) and inv_id.strip()
+                else f"invariants[{idx}]"
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner, "threat_ids", entry.get("threat_ids"), allowed_threats, violations
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner, "module_ids", entry.get("module_ids"), allowed_modules, violations
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner, "contract_ids", entry.get("contract_ids"), allowed_contracts, violations
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner,
+                "test_categories",
+                entry.get("test_categories"),
+                allowed_test_categories,
+                violations,
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner, "blocker_ids", entry.get("blocker_ids"), allowed_blockers, violations
+            )
+            expected_artifact = entry.get("expected_evidence_artifact")
+            if not _is_safe_relative_artifact_path(expected_artifact):
+                violations.append(
+                    Violation(
+                        "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                        f"{owner}.expected_evidence_artifact: deve ser caminho relativo não vazio, "
+                        f"encontrado {expected_artifact!r}",
+                    )
+                )
+
+    raw_threats = matrix_doc.get("threats")
+    if isinstance(raw_threats, list):
+        for idx, entry in enumerate(raw_threats):
+            if not isinstance(entry, dict):
+                continue
+            thr_id = entry.get("id")
+            owner = (
+                f"threats[{thr_id}]"
+                if isinstance(thr_id, str) and thr_id.strip()
+                else f"threats[{idx}]"
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner, "invariant_ids", entry.get("invariant_ids"), allowed_invariants, violations
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner, "module_ids", entry.get("module_ids"), allowed_modules, violations
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner, "contract_ids", entry.get("contract_ids"), allowed_contracts, violations
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner,
+                "test_categories",
+                entry.get("test_categories"),
+                allowed_test_categories,
+                violations,
+            )
+            _validate_non_empty_canonical_id_refs(
+                owner, "blocker_ids", entry.get("blocker_ids"), allowed_blockers, violations
+            )
+            expected_artifact = entry.get("expected_evidence_artifact")
+            if not _is_safe_relative_artifact_path(expected_artifact):
+                violations.append(
+                    Violation(
+                        "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                        f"{owner}.expected_evidence_artifact: deve ser caminho relativo não vazio, "
+                        f"encontrado {expected_artifact!r}",
+                    )
+                )
+
+
 def check_semantic_matrix_and_ref_integrity(
     resolved_root: Path,
     matrix_doc: dict[str, Any] | None,
@@ -1146,6 +1323,7 @@ def check_semantic_matrix_and_ref_integrity(
             EXPECTED_THREAT_IDS,
             violations,
         )
+        _validate_invariants_and_threats_traceability(matrix_doc, violations)
 
         raw_logical = matrix_doc.get("logical_message_contracts")
         if not isinstance(raw_logical, list) or not all(
@@ -1267,6 +1445,115 @@ def check_semantic_matrix_and_ref_integrity(
                         f"{aaca_target_loop_observed!r}",
                     )
                 )
+            raw_aaca_states = aaca_mapping.get("aaca_states")
+            if (
+                not isinstance(raw_aaca_states, list)
+                or not all(isinstance(item, str) and item.strip() for item in raw_aaca_states)
+                or tuple(raw_aaca_states) != EXPECTED_AACA_STATES
+            ):
+                violations.append(
+                    Violation(
+                        "AACA_MAPPING_CONTRACT_VIOLATION",
+                        f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                        "#x-aos-contract.aaca_epistemic_mapping.aaca_states deve ser "
+                        f"exatamente {list(EXPECTED_AACA_STATES)!r}, encontrado "
+                        f"{raw_aaca_states!r}",
+                    )
+                )
+            raw_non_prog = aaca_mapping.get("non_progressive_aaca_states")
+            if (
+                not isinstance(raw_non_prog, list)
+                or not all(isinstance(item, str) and item.strip() for item in raw_non_prog)
+                or tuple(raw_non_prog) != EXPECTED_NON_PROGRESSIVE_AACA_STATES
+            ):
+                violations.append(
+                    Violation(
+                        "AACA_MAPPING_CONTRACT_VIOLATION",
+                        f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                        "#x-aos-contract.aaca_epistemic_mapping.non_progressive_aaca_states "
+                        f"deve ser exatamente {list(EXPECTED_NON_PROGRESSIVE_AACA_STATES)!r}, "
+                        f"encontrado {raw_non_prog!r}",
+                    )
+                )
+            corr_table = aaca_mapping.get("correspondence_table")
+            if not isinstance(corr_table, dict):
+                violations.append(
+                    Violation(
+                        "AACA_MAPPING_CONTRACT_VIOLATION",
+                        f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                        "#x-aos-contract.aaca_epistemic_mapping.correspondence_table "
+                        "ausente ou inválido",
+                    )
+                )
+            else:
+                expected_ladder_set = set(EXPECTED_EPISTEMIC_LADDER)
+                observed_corr_keys = set(corr_table.keys())
+                missing_corr_keys = sorted(expected_ladder_set - observed_corr_keys)
+                extra_corr_keys = sorted(observed_corr_keys - expected_ladder_set)
+                if missing_corr_keys or extra_corr_keys:
+                    violations.append(
+                        Violation(
+                            "AACA_MAPPING_CONTRACT_VIOLATION",
+                            f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                            "#x-aos-contract.aaca_epistemic_mapping.correspondence_table "
+                            f"chaves devem ser exatamente {list(EXPECTED_EPISTEMIC_LADDER)!r} "
+                            f"(ausentes={missing_corr_keys}, excedentes={extra_corr_keys})",
+                        )
+                    )
+                allowed_aaca_states = set(EXPECTED_AACA_STATES)
+                for ladder_state in EXPECTED_EPISTEMIC_LADDER:
+                    if ladder_state not in corr_table:
+                        continue
+                    mapped_states = corr_table[ladder_state]
+                    if (
+                        not isinstance(mapped_states, list)
+                        or not mapped_states
+                        or not all(isinstance(s, str) and s.strip() for s in mapped_states)
+                    ):
+                        violations.append(
+                            Violation(
+                                "AACA_MAPPING_CONTRACT_VIOLATION",
+                                f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                                "#x-aos-contract.aaca_epistemic_mapping.correspondence_table"
+                                f".{ladder_state} deve ser lista não vazia de estados AACA",
+                            )
+                        )
+                        continue
+                    unknown_states = sorted(set(mapped_states) - allowed_aaca_states)
+                    if unknown_states:
+                        violations.append(
+                            Violation(
+                                "AACA_MAPPING_CONTRACT_VIOLATION",
+                                f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                                "#x-aos-contract.aaca_epistemic_mapping.correspondence_table"
+                                f".{ladder_state} contém estado(s) fora de aaca_states: "
+                                f"{unknown_states}",
+                            )
+                        )
+                    if (
+                        ladder_state != "INDEPENDENTLY_REPRODUCED"
+                        and "HOMOLOGATED" in mapped_states
+                    ):
+                        violations.append(
+                            Violation(
+                                "AACA_MAPPING_CONTRACT_VIOLATION",
+                                f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                                "#x-aos-contract.aaca_epistemic_mapping.correspondence_table"
+                                f".{ladder_state} proíbe auto-homologação ('HOMOLOGATED' "
+                                "restrito a INDEPENDENTLY_REPRODUCED)",
+                            )
+                        )
+                    elif tuple(mapped_states) != EXPECTED_AACA_CORRESPONDENCE_TABLE[ladder_state]:
+                        violations.append(
+                            Violation(
+                                "AACA_MAPPING_CONTRACT_VIOLATION",
+                                f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                                "#x-aos-contract.aaca_epistemic_mapping.correspondence_table"
+                                f".{ladder_state} deve ser "
+                                f"{list(EXPECTED_AACA_CORRESPONDENCE_TABLE[ladder_state])!r}, "
+                                f"encontrado {mapped_states!r}",
+                            )
+                        )
 
     # 3. Guardas x-aos-contract nos 8 schemas: substrate canônico, união 18/18 de
     #    logical_contracts (sem listas vazias) e chaves canônicas AOS-* em
@@ -1666,6 +1953,58 @@ def _mutate_non_canonical_immutable_contract_ref_key(tmp_root: Path) -> None:
     )
 
 
+def _mutate_b02_missing_required_artifact(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    for entry in matrix_doc["blockers"]:
+        if entry.get("id") == "AGI-GO-B02":
+            entry["required_artifacts"] = [
+                item
+                for item in entry["required_artifacts"]
+                if item != "docs/contracts/AOS-AUTH-001.schema.json"
+            ]
+            break
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_b06_phase_gate_f0(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    for entry in matrix_doc["blockers"]:
+        if entry.get("id") == "AGI-GO-B06":
+            entry["phase_gate"] = "F0"
+            break
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_invariant_threat_broken_traceability(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    matrix_doc["invariants"][0]["threat_ids"] = []
+    matrix_doc["threats"][0]["expected_evidence_artifact"] = ""
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_aaca_correspondence_table_drift(tmp_root: Path) -> None:
+    schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
+    schema_doc, _ = load_strict_json_file(schema_path)
+    mapping = schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]
+    mapping["correspondence_table"]["SPECIFIED"] = ["HOMOLOGATED"]
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path], None]], ...]:
     return (
         ("clean_f0_baseline_passes", True, None, lambda _root: None),
@@ -1748,6 +2087,30 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             False,
             "IMMUTABLE_REF_UNRESOLVED",
             _mutate_non_canonical_immutable_contract_ref_key,
+        ),
+        (
+            "reject_b02_missing_required_artifact",
+            False,
+            "REQUIRED_ARTIFACT_MISSING",
+            _mutate_b02_missing_required_artifact,
+        ),
+        (
+            "reject_b06_phase_gate_f0",
+            False,
+            "BLOCKER_INVENTORY_MISMATCH",
+            _mutate_b06_phase_gate_f0,
+        ),
+        (
+            "reject_invariant_threat_broken_traceability",
+            False,
+            "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+            _mutate_invariant_threat_broken_traceability,
+        ),
+        (
+            "reject_aaca_correspondence_table_drift",
+            False,
+            "AACA_MAPPING_CONTRACT_VIOLATION",
+            _mutate_aaca_correspondence_table_drift,
         ),
     )
 

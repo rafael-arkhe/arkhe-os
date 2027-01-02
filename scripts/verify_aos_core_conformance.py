@@ -2129,6 +2129,19 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
         self.assertEqual(summary["parsers_status"], "NOT_AUTHORIZED")
         self.assertEqual(summary["freeze_status"], "NOT_AUTHORIZED")
 
+    def test_loads_strict_json_rejects_f01_violations_fail_closed(self) -> None:
+        """Garante rejeição fail-closed AACA/F0.1 (colisão NFC, overflow IEEE-754 e lone surrogate)."""
+        cases = (
+            ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+            ("ieee754_overflow", '{"a": 1e309}'),
+            ("utf16_lone_surrogate", r'{"a": "\ud800"}'),
+        )
+        for case_name, raw_payload in cases:
+            with self.subTest(case=case_name):
+                with self.assertRaises(ConformanceError) as ctx:
+                    _loads_strict_json(raw_payload)
+                self.assertTrue(ctx.exception.code)
+
 
 POLYGLOT_MAX_EXTENSIONS = 32
 POLYGLOT_MAX_CAUSAL_PARENTS = 256

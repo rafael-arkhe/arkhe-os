@@ -202,8 +202,11 @@ FORBIDDEN_PT_PT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("pt-PT:por_omis" + "são", re.compile(r"\bpor omis" + r"são\b", re.IGNORECASE)),
 )
 
-SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z")
-RFC3339_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})\Z")
+SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z", re.ASCII)
+RFC3339_RE = re.compile(
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})\Z",
+    re.ASCII,
+)
 
 
 def _load_text(rel_path: Path, repo_root: Path = REPO_ROOT) -> str:
@@ -1194,4 +1197,43 @@ def test_fail_closed_rejects_trailing_newlines_in_hashes_and_timestamps(suffix: 
         created_at_validator,
         {"created_at_utc": "2027-01-02T00:00:00Z" + suffix},
         f"created_at_utc_suffix_{suffix!r}",
+    )
+
+
+def test_fail_closed_rejects_non_ascii_unicode_digits_in_rfc3339_timestamps() -> None:
+    """Falha fechado para dígitos Unicode não-ASCII (ex.: arábicos-índicos) em timestamps RFC 3339."""
+    arabic_indic_ts = "٢٠٢٧-٠١-٠٢T١٢:٠٠:٠٠Z"
+
+    bad_cal_ts_res = _valid_job_result(calibration_timestamp=arabic_indic_ts)
+    with pytest.raises(ValueError, match="calibration_timestamp"):
+        validate_quantum_job_result(bad_cal_ts_res)
+
+    bad_created_req = _valid_job_request()
+    bad_created_req["created_at_utc"] = arabic_indic_ts
+    with pytest.raises(ValueError, match="created_at_utc"):
+        validate_quantum_job_request(bad_created_req)
+
+    _, res_validator = validate_qg2_json_schema_contract(
+        REPO_ROOT,
+        QUANTUM_JOB_RESULT_SCHEMA_REL_PATH,
+        expected_contract_id="ARKHE-QGEN-QUANTUM-JOB-RESULT-001",
+        expected_required_fields=EXPECTED_JOB_RESULT_MIN_FIELDS,
+        sample_payload=_valid_job_result(),
+    )
+    _assert_schema_rejects(
+        res_validator, bad_cal_ts_res, "calibration_timestamp_arabic_indic_digits"
+    )
+
+    created_at_validator = _build_draft202012_validator(
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["created_at_utc"],
+            "properties": {"created_at_utc": {"type": "string", "format": "date-time"}},
+        }
+    )
+    _assert_schema_rejects(
+        created_at_validator,
+        {"created_at_utc": arabic_indic_ts},
+        "created_at_utc_arabic_indic_digits",
     )

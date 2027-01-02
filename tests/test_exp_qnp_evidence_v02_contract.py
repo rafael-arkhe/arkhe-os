@@ -582,32 +582,73 @@ def test_exp_qnp_v02_enforces_mt50_boundary_and_non_cis_devices() -> None:
             _valid_literature_review_record,
             lambda doc: doc.__setitem__("recorded_at_utc", "2026-02-30T10:00:00Z"),
         ),
+        (
+            "artifact_digest_all_zero_sha256_rejected",
+            _valid_non_cis_fabricated_photonic_record,
+            lambda doc: doc.__setitem__("artifact_digest", "sha256:" + "0" * 64),
+        ),
+        (
+            "artifact_digest_all_zero_blake3_rejected",
+            _valid_non_cis_fabricated_photonic_record,
+            lambda doc: doc.__setitem__("artifact_digest", "blake3:" + "0" * 64),
+        ),
+        (
+            "artifact_digest_trailing_newline_rejected",
+            _valid_non_cis_fabricated_photonic_record,
+            lambda doc: doc.__setitem__("artifact_digest", "sha256:" + "a" * 64 + "\n"),
+        ),
+        (
+            "evidence_id_trailing_newline_rejected",
+            _valid_non_cis_fabricated_photonic_record,
+            lambda doc: doc.__setitem__("evidence_id", f"{doc['evidence_id']}\n"),
+        ),
     ]
 
     for label, factory, mutator in negative_vectors:
         candidate = copy.deepcopy(factory())
         mutator(candidate)
         validation_errors = list(validator.iter_errors(candidate))
-        assert validation_errors, (
-            f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo schema v0.2 ({label})"
-        )
+        if not validation_errors:
+            raise AssertionError(
+                f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo schema v0.2 ({label})"
+            )
 
 
 def test_v01_frozen_coexists_with_v02_without_breaking_backward_compatibility() -> None:
     """Confirma congelamento estrito de v0.1 e conformidade dos consumidores com v0.2."""
     v01_path = REPO_ROOT / SCHEMA_V01_REL_PATH
     v02_path = REPO_ROOT / SCHEMA_V02_REL_PATH
-    assert v01_path.is_file(), "FAIL_CLOSED: schema v0.1 congelado ausente"
-    assert v02_path.is_file(), "FAIL_CLOSED: schema v0.2 ausente"
+    if not v01_path.is_file():
+        raise AssertionError("FAIL_CLOSED: schema v0.1 congelado ausente")
+    if not v02_path.is_file():
+        raise AssertionError("FAIL_CLOSED: schema v0.2 ausente")
 
     v01_schema = json.loads(v01_path.read_text(encoding="utf-8"))
     v02_schema = json.loads(v02_path.read_text(encoding="utf-8"))
 
-    assert v01_schema["$id"] == EXPECTED_SCHEMA_V01_ID
-    assert v02_schema["$id"] == EXPECTED_SCHEMA_V02_ID
-    assert v01_schema["properties"]["schema_version"]["const"] == "arkhe.exp_qnp.evidence.v0.1"
-    assert v02_schema["properties"]["schema_version"]["const"] == "arkhe.exp_qnp.evidence.v0.2"
-    assert v02_schema["x-arkhe-contract"]["parallel_frozen_baseline"] == EXPECTED_SCHEMA_V01_ID
+    if v01_schema["$id"] != EXPECTED_SCHEMA_V01_ID:
+        raise AssertionError(
+            f"FAIL_CLOSED: $id divergente em v0.1: {v01_schema['$id']!r} != {EXPECTED_SCHEMA_V01_ID!r}"
+        )
+    if v02_schema["$id"] != EXPECTED_SCHEMA_V02_ID:
+        raise AssertionError(
+            f"FAIL_CLOSED: $id divergente em v0.2: {v02_schema['$id']!r} != {EXPECTED_SCHEMA_V02_ID!r}"
+        )
+    if v01_schema["properties"]["schema_version"]["const"] != "arkhe.exp_qnp.evidence.v0.1":
+        raise AssertionError(
+            "FAIL_CLOSED: schema_version.const divergente em v0.1: "
+            f"{v01_schema['properties']['schema_version']['const']!r}"
+        )
+    if v02_schema["properties"]["schema_version"]["const"] != "arkhe.exp_qnp.evidence.v0.2":
+        raise AssertionError(
+            "FAIL_CLOSED: schema_version.const divergente em v0.2: "
+            f"{v02_schema['properties']['schema_version']['const']!r}"
+        )
+    if v02_schema["x-arkhe-contract"]["parallel_frozen_baseline"] != EXPECTED_SCHEMA_V01_ID:
+        raise AssertionError(
+            "FAIL_CLOSED: parallel_frozen_baseline divergente em v0.2: "
+            f"{v02_schema['x-arkhe-contract']['parallel_frozen_baseline']!r}"
+        )
 
     v01_boundary_props = v01_schema["$defs"]["BoundaryNonDuplication"]["properties"]
     v02_boundary_props = v02_schema["$defs"]["BoundaryNonDuplication"]["properties"]
@@ -617,9 +658,19 @@ def test_v01_frozen_coexists_with_v02_without_breaking_backward_compatibility() 
         "mt50_boundary_loop_id",
         "replaces_mt50_boundary",
     ):
-        assert forbidden_v01_boundary not in v01_boundary_props
-    assert "hardware_rd" not in v01_schema["x-arkhe-contract"]["boundary_non_duplication"]
-    assert "mt50_boundary" not in v01_schema["x-arkhe-contract"]["boundary_non_duplication"]
+        if forbidden_v01_boundary in v01_boundary_props:
+            raise AssertionError(
+                f"FAIL_CLOSED: propriedade proibida encontrada em v0.1 BoundaryNonDuplication: "
+                f"{forbidden_v01_boundary}"
+            )
+    if "hardware_rd" in v01_schema["x-arkhe-contract"]["boundary_non_duplication"]:
+        raise AssertionError(
+            "FAIL_CLOSED: hardware_rd não pode constar em v0.1 boundary_non_duplication"
+        )
+    if "mt50_boundary" in v01_schema["x-arkhe-contract"]["boundary_non_duplication"]:
+        raise AssertionError(
+            "FAIL_CLOSED: mt50_boundary não pode constar em v0.1 boundary_non_duplication"
+        )
 
     for forbidden_v01_prop in (
         "device_domain",
@@ -628,24 +679,44 @@ def test_v01_frozen_coexists_with_v02_without_breaking_backward_compatibility() 
         "optical_bench_only",
         "quantum_gate_fidelity_measured",
     ):
-        assert forbidden_v01_prop not in v01_schema["properties"]
+        if forbidden_v01_prop in v01_schema["properties"]:
+            raise AssertionError(
+                f"FAIL_CLOSED: propriedade proibida encontrada no schema v0.1 congelado: "
+                f"{forbidden_v01_prop}"
+            )
 
-    assert "hardware_rd_loop_id" in v02_boundary_props
-    assert "replaces_hardware_rd" in v02_boundary_props
-    assert "mt50_boundary_loop_id" not in v02_boundary_props
-    assert "replaces_mt50_boundary" not in v02_boundary_props
-    assert "device_domain" in v02_schema["properties"]
-    assert "post_selected_regime" in v02_schema["properties"]
-    assert "optical_bench_only" in v02_schema["properties"]
+    if "hardware_rd_loop_id" not in v02_boundary_props:
+        raise AssertionError(
+            "FAIL_CLOSED: hardware_rd_loop_id ausente em v0.2 BoundaryNonDuplication"
+        )
+    if "replaces_hardware_rd" not in v02_boundary_props:
+        raise AssertionError(
+            "FAIL_CLOSED: replaces_hardware_rd ausente em v0.2 BoundaryNonDuplication"
+        )
+    if "mt50_boundary_loop_id" in v02_boundary_props:
+        raise AssertionError(
+            "FAIL_CLOSED: mt50_boundary_loop_id legado não pode constar em v0.2 BoundaryNonDuplication"
+        )
+    if "replaces_mt50_boundary" in v02_boundary_props:
+        raise AssertionError(
+            "FAIL_CLOSED: replaces_mt50_boundary legado não pode constar em v0.2 BoundaryNonDuplication"
+        )
+    if "device_domain" not in v02_schema["properties"]:
+        raise AssertionError("FAIL_CLOSED: device_domain ausente em v0.2 properties")
+    if "post_selected_regime" not in v02_schema["properties"]:
+        raise AssertionError("FAIL_CLOSED: post_selected_regime ausente em v0.2 properties")
+    if "optical_bench_only" not in v02_schema["properties"]:
+        raise AssertionError("FAIL_CLOSED: optical_bench_only ausente em v0.2 properties")
 
     # Nenhum contrato consumidor ARKHE-EXP-* pode permanecer apontando para v0.1 congelado.
     for contract_path in sorted((REPO_ROOT / "docs/contracts").glob("ARKHE-EXP-*.json")):
         if contract_path.name.endswith(".schema.json"):
             continue
         raw_text = contract_path.read_text(encoding="utf-8")
-        assert "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1" not in raw_text, (
-            f"FAIL_CLOSED: consumidor ainda referencia v0.1 congelado: {contract_path.name}"
-        )
+        if "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1" in raw_text:
+            raise AssertionError(
+                f"FAIL_CLOSED: consumidor ainda referencia v0.1 congelado: {contract_path.name}"
+            )
 
     expected_v02_consumers = (
         REPO_ROOT / "docs/contracts/ARKHE-EXP-TEM-ENTANGLEMENT-CONTRACT-v0.1.json",
@@ -654,12 +725,14 @@ def test_v01_frozen_coexists_with_v02_without_breaking_backward_compatibility() 
     )
     for consumer_path in expected_v02_consumers:
         content = consumer_path.read_text(encoding="utf-8")
-        assert "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2" in content, (
-            f"FAIL_CLOSED: consumidor não migrado para v0.2: {consumer_path.name}"
-        )
-        assert "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1" not in content, (
-            f"FAIL_CLOSED: referência residual a v0.1 encontrada em {consumer_path.name}"
-        )
+        if "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2" not in content:
+            raise AssertionError(
+                f"FAIL_CLOSED: consumidor não migrado para v0.2: {consumer_path.name}"
+            )
+        if "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1" in content:
+            raise AssertionError(
+                f"FAIL_CLOSED: referência residual a v0.1 encontrada em {consumer_path.name}"
+            )
 
 
 def test_fails_closed_when_v02_schema_missing(tmp_path: Path) -> None:

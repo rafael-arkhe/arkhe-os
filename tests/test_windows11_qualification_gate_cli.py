@@ -873,3 +873,126 @@ def test_cli_bundle_dir_rejects_trailing_newlines_and_degenerate_sha256_across_a
             assert any(token in err for err in bundle_check["errors"]), (
                 f"case={case_name}: token {token!r} ausente em {bundle_check['errors']}"
             )
+
+
+def test_cli_bundle_dir_rejects_trailing_newline_and_degenerate_sha256_across_all_schemas(
+    tmp_path: Path,
+) -> None:
+    """Falha fechado sob `python3 -O` para `\\n`/`\\r` e SHA-256 degenerado nos 4 schemas."""
+    from tests.test_windows11_runtime_audits_schema import _sample_w11_br_04_post_vm
+
+    # 1. W11-BR-01/02 (`windows11-vm-qualification-v0.1.schema.json`)
+    vm_qual_payload = _valid_environment_lock_payload()
+    vm_qual_payload["environment_lock_status"] = "GENERATED_IN_DISPOSABLE_VM"
+    vm_qual_payload["host"]["build_version"] = "26300.10253\n"
+    vm_qual_payload["ubuntu_image"]["gpg_verification"]["status"] = "VERIFIED_IN_DISPOSABLE_VM"
+    vm_qual_payload["ubuntu_image"]["sha256"] = ("0" * 64) + "\n"
+    vm_qual_payload["dpkg_query_dump"]["collection_status"] = "COLLECTED_IN_DISPOSABLE_VM"
+    vm_qual_payload["dpkg_query_dump"]["artifact_ref"] = "evidence/w11-br-02/dpkg-query.txt"
+    vm_qual_payload["dpkg_query_dump"]["dump_sha256"] = ("f" * 64) + "\n"
+
+    # 2. W11-BR-04 (`windows11-runtime-audits-v0.1.schema.json`)
+    runtime_audit_payload = _sample_w11_br_04_post_vm()
+    runtime_audit_payload["binaries"][0]["binary_sha256"] = ("0" * 64) + "\n"
+    runtime_audit_payload["dpkg_inventory_binding"]["dpkg_dump_sha256"] = ("f" * 64) + "\n"
+
+    # 3. W11-BR-07 (`windows11-e1-manifests-v0.1.schema.json`)
+    e1x_staging_payload = _valid_e1x_staging_manifest_payload()
+    e1x_staging_payload["artifact_name_canonical"] = "input_payload_01.json\n"
+    e1x_staging_payload["created_at_utc"] = "2026-12-30T10:00:00Z\n"
+
+    # 4. W11-BR-08 (`windows11-host-guest-oracle-v0.3.schema.json`)
+    fixtures_doc = json.loads(ORACLE_FIXTURES_PATH.read_text(encoding="utf-8"))
+    oracle_payload = dict(fixtures_doc["positive_fixtures"][0]["payload"])
+    oracle_payload["test_case_id"] = f"{oracle_payload['test_case_id']}\n"
+    oracle_payload["operation_id"] = f"{oracle_payload['operation_id']}\n"
+
+    cases: list[tuple[str, str, dict[str, Any], bool]] = [
+        ("w11_br_01_02", "environment-lock.json", vm_qual_payload, True),
+        ("w11_br_04", "w11-br-04-audit.json", runtime_audit_payload, True),
+        ("w11_br_07", "e1x-staging.json", e1x_staging_payload, False),
+        ("w11_br_08", "oracle-result.json", oracle_payload, False),
+    ]
+
+    for case_name, filename, payload, expect_degenerate_sha in cases:
+        bundle_dir = tmp_path / f"bundle_{case_name}"
+        bundle_dir.mkdir()
+        (bundle_dir / filename).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+        proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+        assert proc.returncode == 1, (
+            f"FAIL_CLOSED: {case_name} ({filename}) aceitou payload com quebra de linha "
+            f"(rc={proc.returncode}, stdout={proc.stdout})"
+        )
+        report = _parse_json_stdout(proc)
+        assert report["passed"] is False
+        assert any(filename in err and "quebra de linha" in err for err in report["errors"]), (
+            f"erro de quebra de linha ausente para {case_name}: {report['errors']}"
+        )
+        if expect_degenerate_sha:
+            assert any(
+                filename in err and "SHA-256 degenerado" in err for err in report["errors"]
+            ), f"erro de SHA-256 degenerado ausente para {case_name}: {report['errors']}"
+
+    # 5. Chave JSON contendo `\r` ou `\n` também deve ser rejeitada em `--bundle-dir`
+    key_nl_dir = tmp_path / "bundle_key_newline"
+    key_nl_dir.mkdir()
+    bad_key_payload = dict(fixtures_doc["positive_fixtures"][0]["payload"])
+    bad_key_payload["extra\nkey"] = "forbidden"
+    (key_nl_dir / "oracle-bad-key.json").write_text(
+        json.dumps(bad_key_payload, indent=2), encoding="utf-8"
+    )
+    key_nl_proc = _run_cli_optimized("--bundle-dir", str(key_nl_dir), "--json")
+    assert key_nl_proc.returncode == 1
+    key_nl_report = _parse_json_stdout(key_nl_proc)
+    assert key_nl_report["passed"] is False
+    assert any(
+        "oracle-bad-key.json" in err and "quebra de linha" in err for err in key_nl_report["errors"]
+    )
+
+    # 6. Fixture positiva do oráculo contendo `\n` final deve ser rejeitada em `--repo-root`
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    fake_fixtures_path = (
+        fake_root / "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"
+    )
+    fake_fixtures_doc = json.loads(fake_fixtures_path.read_text(encoding="utf-8"))
+    fake_fixtures_doc["positive_fixtures"][0]["payload"]["test_case_id"] += "\n"
+    fake_fixtures_path.write_text(json.dumps(fake_fixtures_doc, indent=2), encoding="utf-8")
+
+    oracle_proc = _run_cli_optimized("--repo-root", str(fake_root), "--json")
+    assert oracle_proc.returncode == 1
+    oracle_report = _parse_json_stdout(oracle_proc)
+    assert oracle_report["passed"] is False
+    assert any("quebra de linha" in err for err in oracle_report["errors"])
+
+
+def test_utc_iso_re_rejects_trailing_newline_and_self_test_covers_new_vectors() -> None:
+    """Valida âncoras `\\A...\\Z` em `UTC_ISO_RE` e os vetores negativos em `--self-test`."""
+    spec = importlib.util.spec_from_file_location("verify_windows11_qualification_gate", CLI_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+
+    pattern_str: str = module.UTC_ISO_RE.pattern
+    assert pattern_str.startswith(r"\A") and pattern_str.endswith(r"\Z"), (
+        f"UTC_ISO_RE deve usar âncoras \\A...\\Z, encontrado: {pattern_str!r}"
+    )
+    assert module.UTC_ISO_RE.fullmatch("2026-12-30T10:00:00Z") is not None
+    assert module.UTC_ISO_RE.fullmatch("2026-12-30T10:00:00.123456+00:00") is not None
+    assert module.UTC_ISO_RE.fullmatch("2026-12-30T10:00:00Z\n") is None
+    assert module.UTC_ISO_RE.match("2026-12-30T10:00:00Z\n") is None
+    assert module.UTC_ISO_RE.fullmatch("2026-12-30T10:00:00Z\r\n") is None
+
+    proc = _run_cli_optimized("--self-test", "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    st_vectors = {
+        vector["name"]: vector
+        for vector in checks_by_name["self_test_negative_mutations"]["details"]["vectors"]
+    }
+    assert "reject_trailing_newline_in_bundle_payload" in st_vectors
+    assert st_vectors["reject_trailing_newline_in_bundle_payload"]["passed"] is True
+    assert "reject_degenerate_sha256_with_trailing_newline" in st_vectors
+    assert st_vectors["reject_degenerate_sha256_with_trailing_newline"]["passed"] is True

@@ -1309,7 +1309,22 @@ def run_negative_self_test_vectors(repo_root: Path) -> GateCheckResult:
         else "quebras de linha em chaves/valores não foram rejeitadas",
     )
 
-    # 10. Digests SHA-256 degenerados com `\n`/`\r` final (`0*64\n`, `f*64\r\n`) devem ser rejeitados
+    # 10. Payload de bundle com quebra de linha (`\n`/`\r`) em valor/chave ou timestamp ISO-8601
+    newline_payload = {
+        "host": {"build_version": "26300.10253\n"},
+        "bad\rkey": "value",
+    }
+    newline_hits = _find_disallowed_line_break_paths(newline_payload)
+    utc_newline_rejected = UTC_ISO_RE.fullmatch("2026-12-30T10:00:00Z\n") is None
+    _record(
+        "reject_trailing_newline_in_bundle_payload",
+        len(newline_hits) >= 2 and utc_newline_rejected,
+        "quebra de linha (\\n/\\r) em payload de bundle e timestamp UTC rejeitada em modo fail-closed"
+        if len(newline_hits) >= 2 and utc_newline_rejected
+        else f"falha ao rejeitar quebra de linha (hits={newline_hits}, utc_rejected={utc_newline_rejected})",
+    )
+
+    # 11. Digests SHA-256 degenerados com `\n`/`\r` final (`0*64\n`, `F*64\r\n`) devem ser rejeitados
     deg_nl_hits = _find_degenerate_sha256(
         {
             "sha256_zero_nl": f"{'0' * 64}\n",

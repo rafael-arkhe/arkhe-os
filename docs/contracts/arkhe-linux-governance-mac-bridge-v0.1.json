@@ -87,6 +87,7 @@
     }
   },
   "asfc_v01_readonly_binding": {
+    "source_loop": "dHi93Ie89Sc",
     "target_contract": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
     "short_id": "ASFC-v0.1",
     "delta_id": "RA-01.2",
@@ -97,6 +98,17 @@
     "canonical_asfc_schema_mutated": false,
     "gate_g0_mutation_allowed": false,
     "authority_state_machine": "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)",
+    "arkhe_linux_bound_invariants": [
+      "AL-I04",
+      "AL-I05",
+      "AL-I06"
+    ],
+    "bound_selinux_domains": [
+      "arkhe_effect_ledger_t",
+      "arkhe_p8_tool_exec_t",
+      "arkhe_p8_egress_proxy_t",
+      "arkhe_quarantine_t"
+    ],
     "bound_invariants": [
       "ASFC-I01",
       "ASFC-I02",
@@ -823,66 +835,5 @@
         "fencing_is_rollback": false
       }
     ]
-  },
-  "asfc_authority_serialization_and_fencing": {
-    "source_loop": "dHi93Ie89Sc",
-    "access_mode": "READ_ONLY",
-    "target_contract": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
-    "short_id": "ASFC-v0.1",
-    "delta_id": "RA-01.2",
-    "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-    "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-    "bound_invariants": [
-      "AL-I04",
-      "AL-I05",
-      "AL-I06"
-    ],
-    "bound_selinux_domains": [
-      "arkhe_effect_ledger_t",
-      "arkhe_p8_tool_exec_t",
-      "arkhe_p8_egress_proxy_t",
-      "arkhe_quarantine_t"
-    ],
-    "asfc_invariants": [
-      "ASFC-I01-AUTHORITY-STATE-MACHINE-PARTITIONED-BY-SCOPE-AND-EPOCH",
-      "ASFC-I02-SINGLE-SERIALIZED-AUTHORITY-TRANSITION-PER-EPOCH",
-      "ASFC-I03-CONSUMED-COUNT-AT-MOST-ONE",
-      "ASFC-I04-REVOCATION-BEFORE-COMMIT-DENIES-GRANT",
-      "ASFC-I05-MANDATORY-CONDITION-UNKNOWN-DENIES-GRANT",
-      "ASFC-I06-IMMUTABLE-ARTIFACTS-OUTSIDE-STATE-MACHINE-BY-DIGEST",
-      "ASFC-I07-SNAPSHOT-ONLY-REJECTED-REVOCATION-COVERAGE-NOT-ESTABLISHED",
-      "ASFC-I08-EFFECT-STATE-UNKNOWN-QUARANTINE-OR-RECONCILE",
-      "ASFC-I09-EXECUTION-FENCE-STALE-GENERATION-REJECT",
-      "ASFC-I10-FENCING-NOT-EQUAL-ROLLBACK",
-      "ASFC-I11-NO-BLIND-OR-AUTOMATIC-RETRY-ON-UNKNOWN-EFFECT"
-    ],
-    "accepted_revocation_models": [
-      "SHARED_AUTHORITY_ORDER",
-      "SOURCE_PREPARE_AND_FENCE",
-      "AUTHORITY_INGESTION_ORDER"
-    ],
-    "rejected_revocation_models": {
-      "SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"
-    },
-    "revocation_effectiveness_semantic_lock": "REVOCATION_EFFECTIVE_FOR_ARKHE = AUTHORITY_EVENT_ADMISSION != GLOBAL_IMMEDIATE_REVOCATION",
-    "execution_fence": {
-      "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
-      "monotonic_generation_rule": "ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)",
-      "fencing_is_rollback": false,
-      "fencing_semantics_lock": "FENCING != ROLLBACK"
-    },
-    "effect_reconciliation": {
-      "unknown_effect_rule": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
-      "unknown_effect_disposition": "QUARANTINE_OR_RECONCILE",
-      "automatic_retry_allowed_on_unknown": false,
-      "blind_retry_prohibited": true
-    },
-    "upstream_epistemic_locks": {
-      "epistemic_status": "SPECIFIED_DRAFT",
-      "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
-      "FORMAL_VERIFICATION": "NOT_PERFORMED",
-      "IMPLEMENTATION": "NOT_AUTHORIZED",
-      "FREEZE": "NOT_AUTHORIZED"
-    }
   }
 }

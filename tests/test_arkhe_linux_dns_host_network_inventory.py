@@ -165,7 +165,7 @@ FORBIDDEN_PT_PT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
-EXACT_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+EXACT_SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 RAW_MAC_RE = re.compile(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")
 RAW_CREDENTIAL_URL_RE = re.compile(r"://[^/\s@]+:[^/\s@]+@")
 RAW_FQDN_RE = re.compile(
@@ -672,11 +672,11 @@ def validate_inventory_payload(payload: dict[str, Any]) -> str:
             raise ValueError("capture_origin=REAL_RUNTIME exige declared_as_real=true")
         if collector_mode != "READ_ONLY_RUNTIME":
             raise ValueError("capture_origin=REAL_RUNTIME exige collector_mode=READ_ONLY_RUNTIME")
-        if not EXACT_SHA256_RE.match(host_profile_hash):
+        if not EXACT_SHA256_RE.fullmatch(host_profile_hash):
             raise ValueError(
                 "capture.host_profile_hash deve ser SHA-256 hex (64 chars) em REAL_RUNTIME"
             )
-        if not EXACT_SHA256_RE.match(payload_sha256):
+        if not EXACT_SHA256_RE.fullmatch(payload_sha256):
             raise ValueError(
                 "capture.payload_sha256 deve ser SHA-256 hex (64 chars) em REAL_RUNTIME"
             )
@@ -1219,6 +1219,18 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
             ValueError, "pid_authority_note deve ser 'PID_NOT_AUTHORITY_PROOF'"
         ):
             validate_inventory_payload(p_pid)
+
+    def test_validator_rejects_trailing_newline_in_real_runtime_sha256_fields(self) -> None:
+        for field_name in ("host_profile_hash", "payload_sha256"):
+            for suffix in ("\n", "\r\n"):
+                with self.subTest(field=field_name, suffix=repr(suffix)):
+                    payload = _build_valid_runtime_ready_payload()
+                    payload["capture"][field_name] = ("a" * 64) + suffix
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        rf"capture\.{field_name} deve ser SHA-256 hex \(64 chars\) em REAL_RUNTIME",
+                    ):
+                        validate_inventory_payload(payload)
 
     def _load_inventory_schema(self) -> tuple[str, dict[str, Any]]:
         schema_path = REPO_ROOT / INVENTORY_SCHEMA_REL_PATH

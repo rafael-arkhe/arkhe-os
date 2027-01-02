@@ -30,8 +30,10 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import re
 import sys
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -232,28 +234,80 @@ def _reject_non_finite_constant(token: str) -> Any:
     )
 
 
+def _parse_finite_json_float(token: str) -> float:
+    """Converte literal float JSON rejeitando overflow não finito (ex.: `1e309`, `-1e309`)."""
+    value = float(token)
+    if not math.isfinite(value):
+        raise AsiConformanceError(
+            "B-ASI-11",
+            f"literal float JSON não finito proibido: {token!r}",
+        )
+    return value
+
+
+def _validate_strict_json_utf8_str(value: str) -> str:
+    """Garante codificação UTF-8 estrita sem surrogates UTF-16 isolados."""
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise AsiConformanceError(
+            "B-ASI-11",
+            f"string JSON contém surrogate UTF-16/UTF-8 inválido: {exc}",
+        ) from exc
+    return value
+
+
+def _validate_strict_json_tree(value: Any) -> Any:
+    """Percorre iterativamente a árvore JSON validando ausência de surrogates UTF-16."""
+    stack: list[Any] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            _validate_strict_json_utf8_str(current)
+        elif isinstance(current, dict):
+            for key, item in current.items():
+                if isinstance(key, str):
+                    _validate_strict_json_utf8_str(key)
+                stack.append(item)
+        elif isinstance(current, list):
+            stack.extend(current)
+    return value
+
+
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
+    seen_nfc: dict[str, str] = {}
     for key, value in pairs:
         if key in out:
             raise AsiConformanceError(
                 "B-ASI-11",
                 f"chave JSON duplicada detectada (fail-closed): {key!r}",
             )
+        nfc_key = unicodedata.normalize("NFC", key)
+        if nfc_key in seen_nfc:
+            raise AsiConformanceError(
+                "B-ASI-11",
+                "colisão de chaves JSON após normalização NFC (fail-closed): "
+                f"{seen_nfc[nfc_key]!r} vs {key!r}",
+            )
+        seen_nfc[nfc_key] = key
         out[key] = value
     return out
 
 
 def loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    """Decodifica JSON estrito rejeitando duplicatas/colisões NFC, não finitos e surrogates."""
+    _validate_strict_json_utf8_str(raw)
     try:
-        return json.loads(
+        parsed = json.loads(
             raw,
             object_pairs_hook=_reject_duplicate_keys,
             parse_constant=_reject_non_finite_constant,
+            parse_float=_parse_finite_json_float,
         )
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise AsiConformanceError("B-ASI-11", f"JSON inválido: {exc}") from exc
+    return _validate_strict_json_tree(parsed)
 
 
 def load_strict_json_file(path: Path) -> tuple[dict[str, Any], str]:
@@ -873,6 +927,12 @@ def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
 
     _validate_readonly_reference_objects(
         meta.get("read_only_contract_references"),
+        "x-aos-contract",
+        violations,
+    )
+    _reject_duplicate_pqc_keys(
+        meta,
+        FORBIDDEN_DUPLICATE_SCHEMA_PQC_KEYS,
         "x-aos-contract",
         violations,
     )

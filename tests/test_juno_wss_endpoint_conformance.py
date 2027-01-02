@@ -83,6 +83,7 @@ from tools.juno_wss_conformance import (  # noqa: E402
     load_canonical_aos_cp_vectors,
     main,
     run_conformance_harness,
+    run_self_test,
     validate_no_connection_only_critical_state,
     validate_protocol_and_scheme,
     validate_wss_registry_document,
@@ -2474,3 +2475,118 @@ def test_regex_hardening_rejects_trailing_newline_in_juno_wss_conformance() -> N
         assert "match" not in methods, (
             f"FAIL_CLOSED: uso legado {name}.match() proibido em {harness_path} (use .fullmatch())"
         )
+
+
+@pytest.mark.parametrize(
+    ("case_id", "injected_snippet", "expected_error_code"),
+    [
+        (
+            "duplicate_key",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",',
+            "ERR_JSON_DUPLICATE_KEY",
+        ),
+        (
+            "unicode_nfc_collision",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "caf\\u00e9": "nfc",\n'
+            '    "cafe\\u0301": "nfd",',
+            "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+        ),
+        (
+            "nan_constant",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "non_finite_probe": NaN,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "infinity_constant",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "non_finite_probe": Infinity,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "neg_infinity_constant",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "non_finite_probe": -Infinity,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+    ],
+)
+def test_load_canonical_aos_cp_vectors_rejects_non_strict_json(
+    tmp_path: Path,
+    case_id: str,
+    injected_snippet: str,
+    expected_error_code: str,
+) -> None:
+    """Teste consumidor fail-closed: load_canonical_aos_cp_vectors rejeita chaves duplicadas, colisões NFC e NaN/Infinity."""
+    canonical_text = (REPO_ROOT / "docs/contracts/vectors/aos-cp-vectors-v0.1.json").read_text(
+        encoding="utf-8"
+    )
+    anchor = '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",'
+    assert anchor in canonical_text, "Âncora canônica ausente em aos-cp-vectors-v0.1.json."
+    mutated_text = canonical_text.replace(anchor, injected_snippet, 1)
+
+    vectors_file = tmp_path / f"aos-cp-vectors-{case_id}.json"
+    vectors_file.write_text(mutated_text, encoding="utf-8")
+
+    with pytest.raises(LayerCRejectionError) as exc_info:
+        load_canonical_aos_cp_vectors(vectors_path=vectors_file)
+    assert exc_info.value.invariant_id == "WSS-INT-I01"
+    assert exc_info.value.error_code == expected_error_code
+
+
+@pytest.mark.parametrize(
+    ("case_id", "injected_snippet", "expected_error_code"),
+    [
+        (
+            "duplicate_key",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n'
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",',
+            "ERR_JSON_DUPLICATE_KEY",
+        ),
+        (
+            "unicode_nfc_collision",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n'
+            '  "caf\\u00e9": "nfc",\n'
+            '  "cafe\\u0301": "nfd",',
+            "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+        ),
+        (
+            "nan_constant",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n  "non_finite_probe": NaN,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "infinity_constant",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n  "non_finite_probe": Infinity,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "neg_infinity_constant",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n  "non_finite_probe": -Infinity,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+    ],
+)
+def test_run_self_test_rejects_non_strict_registry_json(
+    tmp_path: Path,
+    case_id: str,
+    injected_snippet: str,
+    expected_error_code: str,
+) -> None:
+    """Teste consumidor fail-closed: run_self_test rejeita chaves duplicadas, colisões NFC e NaN/Infinity no catálogo WSS."""
+    canonical_text = (REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH).read_text(encoding="utf-8")
+    anchor = '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",'
+    assert anchor in canonical_text, (
+        "Âncora canônica ausente em AOS-WSS-ENDPOINT-REGISTRY-v0.1.json."
+    )
+    mutated_text = canonical_text.replace(anchor, injected_snippet, 1)
+
+    registry_file = tmp_path / f"wss-registry-{case_id}.json"
+    registry_file.write_text(mutated_text, encoding="utf-8")
+
+    with pytest.raises(LayerCRejectionError) as exc_info:
+        run_self_test(registry_path=registry_file)
+    assert exc_info.value.invariant_id == "WSS-I07"
+    assert exc_info.value.error_code == expected_error_code

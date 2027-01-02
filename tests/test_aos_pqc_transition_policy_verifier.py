@@ -373,6 +373,50 @@ def test_rejects_open_schema_strict_json_violations_and_cli_conflicts(tmp_path: 
     }
 
 
+@pytest.mark.parametrize(
+    ("case_id", "poisoned_json"),
+    [
+        ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("nested_nfc_key_collision", '{"outer": {"caf\u00e9": 1, "cafe\u0301": 2}}'),
+        ("float_overflow_pos", '{"score": 1e309}'),
+        ("float_overflow_neg", '{"score": -1e309}'),
+        ("surrogate_in_value", '{"bad": "\\ud800"}'),
+        ("surrogate_in_key", '{"\\ud800": 1}'),
+        ("surrogate_nested_list", '{"items": [{"nested": "\\udfff"}]}'),
+    ],
+)
+def test_f01_strict_json_rejects_nfc_collision_overflow_and_surrogates(
+    tmp_path: Path,
+    case_id: str,
+    poisoned_json: str,
+) -> None:
+    """Contrato F0.1: loads_strict_json rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_direct:
+        verifier.loads_strict_json(poisoned_json)
+    if exc_direct.value.code != verifier.CODE_SCHEMA_VALIDATION_FAILED:
+        raise AssertionError(
+            f"{case_id}: esperado {verifier.CODE_SCHEMA_VALIDATION_FAILED!r}, "
+            f"obtido {exc_direct.value.code!r}"
+        )
+
+    poisoned_file = tmp_path / f"{case_id}.json"
+    poisoned_file.write_text(poisoned_json, encoding="utf-8")
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_file:
+        verifier.load_strict_json_file(poisoned_file)
+    if exc_file.value.code != verifier.CODE_SCHEMA_VALIDATION_FAILED:
+        raise AssertionError(
+            f"{case_id} (arquivo): esperado {verifier.CODE_SCHEMA_VALIDATION_FAILED!r}, "
+            f"obtido {exc_file.value.code!r}"
+        )
+
+    proc = _run_cli_optimized("--evaluation", str(poisoned_file), "--json")
+    if proc.returncode != 1:
+        raise AssertionError(f"{case_id} (CLI): esperado returncode 1, obtido {proc.returncode}")
+    payload = json.loads(proc.stdout)
+    if payload.get("passed") is not False:
+        raise AssertionError(f"{case_id} (CLI): esperado passed=False, obtido {payload!r}")
+
+
 def test_contracts_guard_workflow_enforces_pqc_transition_policy_verifier_and_suite() -> None:
     """Teste consumidor: falha se o verificador, suíte ou triggers forem removidos do CI."""
     assert SCRIPT_PATH.is_file(), "scripts/verify_aos_pqc_transition_policy.py ausente"

@@ -180,52 +180,52 @@ const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 138] = [
     ("UCF-P2P-024", "PSDL-T082", "Hyperlane"),
     ("UCF-P2P-025", "PSDL-T083", "Axelar"),
     ("UCF-P2P-026", "PSDL-T084", "Ethereum JSON-RPC"),
-    // Onda 5 — fechamento 100% do Catálogo UCF: 14 R3 (PSDL-T085..T098)
-    ("UCF-API-007", "PSDL-T085", "XML-RPC"),
-    ("UCF-API-014", "PSDL-T086", "WS-ReliableMessaging"),
-    ("UCF-API-016", "PSDL-T087", "WS-BusinessActivity"),
-    ("UCF-MSG-005", "PSDL-T088", "STOMP"),
-    ("UCF-NET-006", "PSDL-T089", "OpenVPN"),
-    ("UCF-NET-020", "PSDL-T090", "SIP"),
-    ("UCF-OBS-002", "PSDL-T091", "OpAMP"),
-    ("UCF-OBS-003", "PSDL-T092", "SNMPv3"),
-    ("UCF-STO-002", "PSDL-T093", "SFTP"),
-    ("UCF-STO-003", "PSDL-T094", "FTP"),
-    ("UCF-STO-004", "PSDL-T095", "FTPS"),
-    ("UCF-STO-005", "PSDL-T096", "SMB/CIFS"),
-    ("UCF-STO-006", "PSDL-T097", "NFS"),
-    ("UCF-STO-011", "PSDL-T098", "SMTP"),
-    // Onda 5 — 29 R2 (PSDL-T099..T127)
-    ("UCF-MSG-004", "PSDL-T099", "XMPP"),
-    ("UCF-MSG-008", "PSDL-T100", "Matrix"),
-    ("UCF-MSG-009", "PSDL-T101", "ActivityPub"),
-    ("UCF-MSG-013", "PSDL-T102", "Gossip"),
-    ("UCF-NET-007", "PSDL-T103", "DNS"),
-    ("UCF-NET-008", "PSDL-T104", "DoH"),
-    ("UCF-NET-009", "PSDL-T105", "DoT"),
-    ("UCF-NET-010", "PSDL-T106", "NTP"),
-    ("UCF-NET-017", "PSDL-T107", "Media over QUIC (MoQ)"),
-    ("UCF-NET-018", "PSDL-T108", "RTP"),
-    ("UCF-NET-019", "PSDL-T109", "SRTP"),
-    ("UCF-NET-021", "PSDL-T110", "SRT"),
-    ("UCF-NET-022", "PSDL-T111", "RTMP"),
-    ("UCF-NET-025", "PSDL-T112", "SSE"),
-    ("UCF-OBS-004", "PSDL-T113", "Syslog RFC 5424"),
-    ("UCF-P2P-002", "PSDL-T114", "devp2p"),
-    ("UCF-P2P-003", "PSDL-T115", "Kademlia"),
-    ("UCF-P2P-006", "PSDL-T116", "Gossipsub"),
-    ("UCF-P2P-008", "PSDL-T117", "IPFS"),
-    ("UCF-P2P-009", "PSDL-T118", "Bitswap"),
-    ("UCF-P2P-010", "PSDL-T119", "Hypercore"),
-    ("UCF-P2P-011", "PSDL-T120", "Holepunch"),
-    ("UCF-P2P-014", "PSDL-T121", "Waku"),
-    ("UCF-P2P-015", "PSDL-T122", "XMTP"),
-    ("UCF-P2P-017", "PSDL-T123", "Push Protocol"),
-    ("UCF-P2P-019", "PSDL-T124", "Whisper (legacy)"),
-    ("UCF-P2P-027", "PSDL-T125", "GraphQL / The Graph"),
-    ("UCF-STO-012", "PSDL-T126", "IMAP"),
-    ("UCF-STO-013", "PSDL-T127", "POP3"),
-    // Onda 5 — 12 R1 (PSDL-T128..T139)
+    // Onda 5A — fechamento 100% dos 14 protocolos R3 pendentes (PSDL-T085..T098)
+    ("UCF-NET-006", "PSDL-T085", "OpenVPN"),
+    ("UCF-NET-020", "PSDL-T086", "SIP"),
+    ("UCF-API-007", "PSDL-T087", "XML-RPC"),
+    ("UCF-API-014", "PSDL-T088", "WS-ReliableMessaging"),
+    ("UCF-API-016", "PSDL-T089", "WS-BusinessActivity"),
+    ("UCF-MSG-005", "PSDL-T090", "STOMP"),
+    ("UCF-STO-002", "PSDL-T091", "SFTP"),
+    ("UCF-STO-003", "PSDL-T092", "FTP"),
+    ("UCF-STO-004", "PSDL-T093", "FTPS"),
+    ("UCF-STO-005", "PSDL-T094", "SMB/CIFS"),
+    ("UCF-STO-006", "PSDL-T095", "NFS"),
+    ("UCF-STO-011", "PSDL-T096", "SMTP"),
+    ("UCF-OBS-002", "PSDL-T097", "OpAMP"),
+    ("UCF-OBS-003", "PSDL-T098", "SNMPv3"),
+    // Onda 5A — fechamento 100% dos 29 protocolos R2 pendentes (PSDL-T099..T127 — 100% H-SA-I02)
+    ("UCF-NET-007", "PSDL-T099", "DNS"),
+    ("UCF-NET-008", "PSDL-T100", "DoH"),
+    ("UCF-NET-009", "PSDL-T101", "DoT"),
+    ("UCF-NET-010", "PSDL-T102", "NTP"),
+    ("UCF-NET-017", "PSDL-T103", "Media over QUIC (MoQ)"),
+    ("UCF-NET-018", "PSDL-T104", "RTP"),
+    ("UCF-NET-019", "PSDL-T105", "SRTP"),
+    ("UCF-NET-021", "PSDL-T106", "SRT"),
+    ("UCF-NET-022", "PSDL-T107", "RTMP"),
+    ("UCF-NET-025", "PSDL-T108", "SSE"),
+    ("UCF-MSG-004", "PSDL-T109", "XMPP"),
+    ("UCF-MSG-008", "PSDL-T110", "Matrix"),
+    ("UCF-MSG-009", "PSDL-T111", "ActivityPub"),
+    ("UCF-MSG-013", "PSDL-T112", "Gossip"),
+    ("UCF-P2P-002", "PSDL-T113", "devp2p"),
+    ("UCF-P2P-003", "PSDL-T114", "Kademlia"),
+    ("UCF-P2P-006", "PSDL-T115", "Gossipsub"),
+    ("UCF-P2P-008", "PSDL-T116", "IPFS"),
+    ("UCF-P2P-009", "PSDL-T117", "Bitswap"),
+    ("UCF-P2P-010", "PSDL-T118", "Hypercore"),
+    ("UCF-P2P-011", "PSDL-T119", "Holepunch"),
+    ("UCF-P2P-014", "PSDL-T120", "Waku"),
+    ("UCF-P2P-015", "PSDL-T121", "XMTP"),
+    ("UCF-P2P-017", "PSDL-T122", "Push Protocol"),
+    ("UCF-P2P-019", "PSDL-T123", "Whisper (legacy)"),
+    ("UCF-P2P-027", "PSDL-T124", "GraphQL / The Graph"),
+    ("UCF-STO-012", "PSDL-T125", "IMAP"),
+    ("UCF-STO-013", "PSDL-T126", "POP3"),
+    ("UCF-OBS-004", "PSDL-T127", "Syslog RFC 5424"),
+    // Onda 5 — fechamento 100% do Catálogo UCF: 12 R1 restantes (PSDL-T128..T139)
     ("UCF-MSG-007", "PSDL-T128", "Syslog RFC 5424"),
     ("UCF-MSG-010", "PSDL-T129", "BitTorrent tracker"),
     ("UCF-MSG-011", "PSDL-T130", "BitTorrent PEX"),
@@ -238,6 +238,38 @@ const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 138] = [
     ("UCF-OBS-007", "PSDL-T137", "sFlow"),
     ("UCF-P2P-004", "PSDL-T138", "Discv4"),
     ("UCF-P2P-005", "PSDL-T139", "Discv5"),
+];
+
+const EXPECTED_WAVE5A_R3_PSDS: [&str; 14] = [
+    "PSDL-T085",
+    "PSDL-T086",
+    "PSDL-T087",
+    "PSDL-T088",
+    "PSDL-T089",
+    "PSDL-T090",
+    "PSDL-T091",
+    "PSDL-T092",
+    "PSDL-T093",
+    "PSDL-T094",
+    "PSDL-T095",
+    "PSDL-T096",
+    "PSDL-T097",
+    "PSDL-T098",
+];
+
+const EXPECTED_WAVE5A_P2P_R2_PSDS: [&str; 12] = [
+    "PSDL-T113",
+    "PSDL-T114",
+    "PSDL-T115",
+    "PSDL-T116",
+    "PSDL-T117",
+    "PSDL-T118",
+    "PSDL-T119",
+    "PSDL-T120",
+    "PSDL-T121",
+    "PSDL-T122",
+    "PSDL-T123",
+    "PSDL-T124",
 ];
 
 const EXPECTED_WAVE4_P8_PSDS: [&str; 9] = [
@@ -1438,6 +1470,7 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     let mut pending_count = 0usize;
     let mut r4_total = 0usize;
     let mut r4_not_assessed: Vec<&str> = Vec::new();
+    let mut r2_r4_not_assessed: Vec<&str> = Vec::new();
     let mut p8_not_assessed: Vec<&str> = Vec::new();
     let mut fin_not_assessed: Vec<&str> = Vec::new();
     for rec in protocols {
@@ -1445,6 +1478,7 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
         let is_r4 = rec["operation_classes"]
             .as_array()
             .is_some_and(|arr| arr.iter().any(|c| c.as_str() == Some("R4")));
+        let is_r2_to_r4 = has_r2_to_r4(rec);
         let is_p8_or_id =
             rec["layer"].as_str() == Some("P8") || rec["domain"].as_str() == Some("UCF-ID");
         let is_fin = rec["domain"].as_str() == Some("UCF-FIN");
@@ -1460,6 +1494,9 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
                 assert_eq!(rec["psd_ref"]["status"].as_str(), Some("PENDING_PSD"));
                 if is_r4 {
                     r4_not_assessed.push(pid);
+                }
+                if is_r2_to_r4 {
+                    r2_r4_not_assessed.push(pid);
                 }
                 if is_p8_or_id {
                     p8_not_assessed.push(pid);
@@ -1488,6 +1525,10 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     assert!(
         r4_not_assessed.is_empty(),
         "Onda 3 H0 exige 0 protocolos R4 em NOT_ASSESSED, mas restam: {r4_not_assessed:?}"
+    );
+    assert!(
+        r2_r4_not_assessed.is_empty(),
+        "Onda 5A H0 exige 0 protocolos R2–R4 em NOT_ASSESSED (100% H-SA-I02), mas restam: {r2_r4_not_assessed:?}"
     );
     assert!(
         p8_not_assessed.is_empty(),
@@ -1648,10 +1689,40 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
         );
     }
 
-    // Onda 5: desambiguação explícita Syslog RFC 5424 (UCF-OBS-004 / PSDL-T113 vs UCF-MSG-007 / PSDL-T128)
+    // Onda 5A: PSDs R3 (PSDL-T085..T098) explicitam FINALIZED e confirmação independente (UCF-I30)
+    for r3_psd_id in EXPECTED_WAVE5A_R3_PSDS {
+        let psd = psds_by_id
+            .get(r3_psd_id)
+            .unwrap_or_else(|| panic!("fixture R3 da Onda 5A ausente: '{r3_psd_id}'"));
+        let finality = psd["semantic_claims"]["finality_semantics"]
+            .as_str()
+            .unwrap_or("");
+        assert!(
+            finality.contains("FINALIZED") && finality.contains("UCF-I30"),
+            "PSD R3 '{r3_psd_id}' da Onda 5A deve explicitar FINALIZED e confirmação independente (UCF-I30)"
+        );
+    }
+
+    // Onda 5A: PSDs UCF-P2P R2 (PSDL-T113..T124) explicitam finality_profile (UCF-I30) e safe_level_available=false sem invenção
+    for p2p_psd_id in EXPECTED_WAVE5A_P2P_R2_PSDS {
+        let psd = psds_by_id
+            .get(p2p_psd_id)
+            .unwrap_or_else(|| panic!("fixture UCF-P2P R2 da Onda 5A ausente: '{p2p_psd_id}'"));
+        let finality = psd["semantic_claims"]["finality_semantics"]
+            .as_str()
+            .unwrap_or("");
+        assert!(
+            finality.contains("finality_profile")
+                && finality.contains("UCF-I30")
+                && finality.contains("safe_level_available=false"),
+            "PSD UCF-P2P R2 '{p2p_psd_id}' da Onda 5A deve declarar finality_profile (UCF-I30) e safe_level_available=false"
+        );
+    }
+
+    // Onda 5: desambiguação explícita Syslog RFC 5424 (UCF-OBS-004 / PSDL-T127 vs UCF-MSG-007 / PSDL-T128)
     let obs_syslog = psds_by_id
-        .get("PSDL-T113")
-        .expect("fixture PSDL-T113 (UCF-OBS-004) deve existir");
+        .get("PSDL-T127")
+        .expect("fixture PSDL-T127 (UCF-OBS-004) deve existir");
     let msg_syslog = psds_by_id
         .get("PSDL-T128")
         .expect("fixture PSDL-T128 (UCF-MSG-007) deve existir");
@@ -1667,9 +1738,11 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
             .as_array()
             .is_some_and(|arr| arr.iter().any(|v| {
                 v.as_str()
-                    == Some("SYSLOG_RFC5424_LOG_RECORD_NEVER_SUBSTITUTES_EFFECT_CONFIRMATION")
+                    == Some("SYSLOG_OBS_EVENT_TRANSMISSION_DOES_NOT_PROVE_EXTERNAL_EFFECT_FINALITY")
+            }) && arr.iter().any(|v| {
+                v.as_str() == Some("SYSLOG_OBSERVABILITY_LOG_IS_AUXILIARY_EVIDENCE_ONLY")
             })),
-        "PSDL-T113 (UCF-OBS-004) deve explicitar que log/telemetria jamais substitui confirmação de efeito"
+        "PSDL-T127 (UCF-OBS-004) deve explicitar que log/telemetria jamais substitui confirmação de efeito"
     );
     assert!(
         msg_syslog["epistemic_boundary"]["does_not_prove"]

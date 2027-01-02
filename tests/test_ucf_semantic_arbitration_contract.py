@@ -141,52 +141,51 @@ EXPECTED_POSITIVE_PROTOCOLS = (
     ("PSDL-T082", "Hyperlane"),
     ("PSDL-T083", "Axelar"),
     ("PSDL-T084", "Ethereum JSON-RPC"),
-    # Onda 5 — 14 R3 (PSDL-T085..T098)
-    ("PSDL-T085", "XML-RPC"),
-    ("PSDL-T086", "WS-ReliableMessaging"),
-    ("PSDL-T087", "WS-BusinessActivity"),
-    ("PSDL-T088", "STOMP"),
-    ("PSDL-T089", "OpenVPN"),
-    ("PSDL-T090", "SIP"),
-    ("PSDL-T091", "OpAMP"),
-    ("PSDL-T092", "SNMPv3"),
-    ("PSDL-T093", "SFTP"),
-    ("PSDL-T094", "FTP"),
-    ("PSDL-T095", "FTPS"),
-    ("PSDL-T096", "SMB/CIFS"),
-    ("PSDL-T097", "NFS"),
-    ("PSDL-T098", "SMTP"),
-    # Onda 5 — 29 R2 (PSDL-T099..T127)
-    ("PSDL-T099", "XMPP"),
-    ("PSDL-T100", "Matrix"),
-    ("PSDL-T101", "ActivityPub"),
-    ("PSDL-T102", "Gossip"),
-    ("PSDL-T103", "DNS"),
-    ("PSDL-T104", "DoH"),
-    ("PSDL-T105", "DoT"),
-    ("PSDL-T106", "NTP"),
-    ("PSDL-T107", "Media over QUIC (MoQ)"),
-    ("PSDL-T108", "RTP"),
-    ("PSDL-T109", "SRTP"),
-    ("PSDL-T110", "SRT"),
-    ("PSDL-T111", "RTMP"),
-    ("PSDL-T112", "SSE"),
-    ("PSDL-T113", "Syslog RFC 5424"),
-    ("PSDL-T114", "devp2p"),
-    ("PSDL-T115", "Kademlia"),
-    ("PSDL-T116", "Gossipsub"),
-    ("PSDL-T117", "IPFS"),
-    ("PSDL-T118", "Bitswap"),
-    ("PSDL-T119", "Hypercore"),
-    ("PSDL-T120", "Holepunch"),
-    ("PSDL-T121", "Waku"),
-    ("PSDL-T122", "XMTP"),
-    ("PSDL-T123", "Push Protocol"),
-    ("PSDL-T124", "Whisper (legacy)"),
-    ("PSDL-T125", "GraphQL / The Graph"),
-    ("PSDL-T126", "IMAP"),
-    ("PSDL-T127", "POP3"),
-    # Onda 5 — 12 R1 (PSDL-T128..T139)
+    # Onda 5A — 14 R3 (PSDL-T085..T098) + 29 R2 (PSDL-T099..T127)
+    ("PSDL-T085", "OpenVPN"),
+    ("PSDL-T086", "SIP"),
+    ("PSDL-T087", "XML-RPC"),
+    ("PSDL-T088", "WS-ReliableMessaging"),
+    ("PSDL-T089", "WS-BusinessActivity"),
+    ("PSDL-T090", "STOMP"),
+    ("PSDL-T091", "SFTP"),
+    ("PSDL-T092", "FTP"),
+    ("PSDL-T093", "FTPS"),
+    ("PSDL-T094", "SMB/CIFS"),
+    ("PSDL-T095", "NFS"),
+    ("PSDL-T096", "SMTP"),
+    ("PSDL-T097", "OpAMP"),
+    ("PSDL-T098", "SNMPv3"),
+    ("PSDL-T099", "DNS"),
+    ("PSDL-T100", "DoH"),
+    ("PSDL-T101", "DoT"),
+    ("PSDL-T102", "NTP"),
+    ("PSDL-T103", "Media over QUIC (MoQ)"),
+    ("PSDL-T104", "RTP"),
+    ("PSDL-T105", "SRTP"),
+    ("PSDL-T106", "SRT"),
+    ("PSDL-T107", "RTMP"),
+    ("PSDL-T108", "SSE"),
+    ("PSDL-T109", "XMPP"),
+    ("PSDL-T110", "Matrix"),
+    ("PSDL-T111", "ActivityPub"),
+    ("PSDL-T112", "Gossip"),
+    ("PSDL-T113", "devp2p"),
+    ("PSDL-T114", "Kademlia"),
+    ("PSDL-T115", "Gossipsub"),
+    ("PSDL-T116", "IPFS"),
+    ("PSDL-T117", "Bitswap"),
+    ("PSDL-T118", "Hypercore"),
+    ("PSDL-T119", "Holepunch"),
+    ("PSDL-T120", "Waku"),
+    ("PSDL-T121", "XMTP"),
+    ("PSDL-T122", "Push Protocol"),
+    ("PSDL-T123", "Whisper (legacy)"),
+    ("PSDL-T124", "GraphQL / The Graph"),
+    ("PSDL-T125", "IMAP"),
+    ("PSDL-T126", "POP3"),
+    ("PSDL-T127", "Syslog RFC 5424"),
+    # Onda 5 — 12 R1 restantes (PSDL-T128..T139)
     ("PSDL-T128", "Syslog RFC 5424"),
     ("PSDL-T129", "BitTorrent tracker"),
     ("PSDL-T130", "BitTorrent PEX"),
@@ -203,6 +202,8 @@ EXPECTED_POSITIVE_PROTOCOLS = (
 EXPECTED_WAVE3_R4_PSDS = tuple(f"PSDL-T{i:03d}" for i in range(27, 44))
 EXPECTED_WAVE4_P8_PSDS = tuple(f"PSDL-T{i:03d}" for i in range(53, 62))
 EXPECTED_WAVE4_P2P_PSDS = tuple(f"PSDL-T{i:03d}" for i in range(76, 85))
+EXPECTED_WAVE5A_R3_PSDS = tuple(f"PSDL-T{i:03d}" for i in range(85, 99))
+EXPECTED_WAVE5A_P2P_R2_PSDS = tuple(f"PSDL-T{i:03d}" for i in range(113, 125))
 EXPECTED_WAVE2_IOT_TELEMETRY_BINDINGS = (
     ("UCF-MSG-003", "PSDL-T013"),
     ("UCF-OT-006", "PSDL-T014"),
@@ -1712,6 +1713,18 @@ def test_catalog_psdl_cross_reference_and_digests() -> None:
         f"Onda 5 H0 exige 0 protocolos em NOT_ASSESSED, obtidos {pending_count}",
     )
 
+    # 100% de H-SA-I02 (R2–R4): 0 protocolos R4, R3 ou R2 em NOT_ASSESSED
+    r2_r4_not_assessed = [
+        p["protocol_id"]
+        for p in catalog["protocols"]
+        if any(r in p["operation_classes"] for r in ("R2", "R3", "R4"))
+        and p["conformance_state"] != "DISCOVERED"
+    ]
+    _require(
+        not r2_r4_not_assessed,
+        f"Onda 5 H0 exige 0 protocolos R2–R4 em NOT_ASSESSED (100% H-SA-I02): {r2_r4_not_assessed}",
+    )
+
     # 100% de P8 (17/17 P8/UCF-ID-*) e 100% de UCF-FIN (4/4) promovidos a H0 (0 em NOT_ASSESSED)
     p8_not_assessed = [
         p["protocol_id"]
@@ -1784,7 +1797,27 @@ def test_catalog_psdl_cross_reference_and_digests() -> None:
             f"{psd_id} (UCF-P2P) deve declarar explicitamente {expected_safe_flag} sem invenção",
         )
 
-    # Onda 5: desambiguação explícita Syslog RFC 5424 entre UCF-OBS-004 (Logs / PSDL-T113)
+    # Onda 5A R3 (PSDL-T085..T098): FINALIZED + confirmação independente (UCF-I30)
+    for psd_id in EXPECTED_WAVE5A_R3_PSDS:
+        psd = psds_by_id[psd_id]
+        finality = psd["semantic_claims"]["finality_semantics"]
+        _require(
+            "FINALIZED" in finality and "UCF-I30" in finality,
+            f"{psd_id} (Onda 5A R3) deve explicitar FINALIZED e confirmação independente (UCF-I30)",
+        )
+
+    # Onda 5A UCF-P2P R2 (PSDL-T113..T124): finality_profile explícito (UCF-I30) e safe_level_available=false sem invenção
+    for psd_id in EXPECTED_WAVE5A_P2P_R2_PSDS:
+        psd = psds_by_id[psd_id]
+        finality = psd["semantic_claims"]["finality_semantics"]
+        _require(
+            "finality_profile" in finality
+            and "UCF-I30" in finality
+            and "safe_level_available=false" in finality,
+            f"{psd_id} (Onda 5A UCF-P2P R2) deve declarar finality_profile (UCF-I30) e safe_level_available=false",
+        )
+
+    # Onda 5: desambiguação explícita Syslog RFC 5424 entre UCF-OBS-004 (Logs / PSDL-T127)
     # e UCF-MSG-007 (Transporte de logs RFC 5425 / PSDL-T128)
     protocols_by_id = {p["protocol_id"]: p for p in catalog["protocols"]}
     obs_syslog = protocols_by_id["UCF-OBS-004"]
@@ -1796,8 +1829,8 @@ def test_catalog_psdl_cross_reference_and_digests() -> None:
     obs_psd_id = obs_syslog["psd_ref"]["psd_id"]
     msg_psd_id = msg_syslog["psd_ref"]["psd_id"]
     _require(
-        obs_psd_id == "PSDL-T113" and msg_psd_id == "PSDL-T128" and obs_psd_id != msg_psd_id,
-        f"Syslog RFC 5424 deve manter psd_id distintos (PSDL-T113 vs PSDL-T128), obtido {obs_psd_id!r} vs {msg_psd_id!r}",
+        obs_psd_id == "PSDL-T127" and msg_psd_id == "PSDL-T128" and obs_psd_id != msg_psd_id,
+        f"Syslog RFC 5424 deve manter psd_id distintos (PSDL-T127 vs PSDL-T128), obtido {obs_psd_id!r} vs {msg_psd_id!r}",
     )
     obs_psd = psds_by_id[obs_psd_id]
     msg_psd = psds_by_id[msg_psd_id]
@@ -1814,9 +1847,11 @@ def test_catalog_psdl_cross_reference_and_digests() -> None:
         "UCF-OBS-004 (Logs) e UCF-MSG-007 (Transporte RFC 5425) devem manter domínios e perfis distintos",
     )
     _require(
-        "SYSLOG_RFC5424_LOG_RECORD_NEVER_SUBSTITUTES_EFFECT_CONFIRMATION"
+        "SYSLOG_OBS_EVENT_TRANSMISSION_DOES_NOT_PROVE_EXTERNAL_EFFECT_FINALITY"
+        in obs_psd["epistemic_boundary"]["does_not_prove"]
+        and "SYSLOG_OBSERVABILITY_LOG_IS_AUXILIARY_EVIDENCE_ONLY"
         in obs_psd["epistemic_boundary"]["does_not_prove"],
-        "PSDL-T113 (UCF-OBS-004) deve explicitar em does_not_prove que log/telemetria jamais substitui confirmação de efeito",
+        "PSDL-T127 (UCF-OBS-004) deve explicitar em does_not_prove que log/telemetria jamais substitui confirmação de efeito",
     )
     _require(
         "SYSLOG_RFC5425_TLS_TRANSPORT_NEVER_SUBSTITUTES_EFFECT_CONFIRMATION"

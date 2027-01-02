@@ -576,12 +576,61 @@ def _load_phase1_gate_module() -> ModuleType:
     assert script_path.is_file(), (
         f"FAIL_CLOSED: script obrigatório ausente: {script_path.relative_to(REPO_ROOT)}"
     )
-    spec = importlib.util.spec_from_file_location("_verify_android17_phase1_gate_ci", script_path)
-    assert spec is not None and spec.loader is not None
+    module_name = "_verify_android17_phase1_gate_ci_guard"
+    spec = importlib.util.spec_from_file_location(module_name, script_path)
+    assert spec is not None and spec.loader is not None, (
+        f"FAIL_CLOSED: não foi possível carregar {script_path}."
+    )
     module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_phase1_gate_rejects_gm45k_grizzly_malibu_forbidden_paths() -> None:
+    """Teste consumidor fail-closed: rejeita caminhos com tokens gm45k, grizzly e malibu."""
+    gate = _load_phase1_gate_module()
+
+    forbidden_cases = (
+        ("gm45k", "device/arkhe/common/gm45k.bp"),
+        ("grizzly", "device/arkhe/common/grizzly_overlay.xml"),
+        ("malibu", "device/arkhe/common/malibu_hal.aidl"),
+    )
+
+    for token, forbidden_path in forbidden_cases:
+        assert token in gate.FORBIDDEN_DEVICE_SOC_TOKENS, (
+            f"FAIL_CLOSED: token proibido `{token}` ausente em FORBIDDEN_DEVICE_SOC_TOKENS."
+        )
+
+        direct_errors: list[str] = []
+        gate._check_forbidden_changed_path(forbidden_path, direct_errors)
+        assert direct_errors, (
+            f"FAIL_CLOSED: _check_forbidden_changed_path aceitou caminho proibido {forbidden_path!r}."
+        )
+        assert any(
+            f"({token})" in err and "DEVICE_TARGET_NOT_SELECTED" in err for err in direct_errors
+        ), (
+            f"FAIL_CLOSED: erro esperado com `({token})` e `DEVICE_TARGET_NOT_SELECTED` "
+            f"ausente para {forbidden_path!r}: {direct_errors!r}"
+        )
+
+        result = gate.validate_gki_kmi_non_interference(REPO_ROOT, changed_paths=[forbidden_path])
+        assert result.status == "FAIL" and result.code == "FAIL_CLOSED", (
+            f"FAIL_CLOSED: validate_gki_kmi_non_interference não reprovou {forbidden_path!r}: "
+            f"status={result.status!r} code={result.code!r}"
+        )
+        assert any(
+            f"({token})" in err and "DEVICE_TARGET_NOT_SELECTED" in err for err in result.errors
+        ), (
+            f"FAIL_CLOSED: resultado de validate_gki_kmi_non_interference sem token `({token})` "
+            f"para {forbidden_path!r}: {result.errors!r}"
+        )
+
+    clean_errors: list[str] = []
+    gate._check_forbidden_changed_path("device/arkhe/common/aidl/Android.bp", clean_errors)
+    assert clean_errors == [], (
+        f"FAIL_CLOSED: caminho neutro em device/arkhe/common/ gerou falso-positivo: {clean_errors!r}"
+    )
 
 
 @pytest.mark.parametrize(

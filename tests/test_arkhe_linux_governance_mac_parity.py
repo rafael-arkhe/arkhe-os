@@ -1656,6 +1656,157 @@ def validate_asfc_v0_1_parity(
             raise ValueError(f"FAIL_CLOSED: domínio {dom} não pode equiparar fencing a rollback")
 
 
+def _strict_json_equal(left: Any, right: Any) -> bool:
+    """Compara valores JSON exigindo igualdade de valor e tipo exato (ex.: False != 0)."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        if set(left.keys()) != set(right.keys()):
+            return False
+        return all(_strict_json_equal(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        if len(left) != len(right):
+            return False
+        return all(_strict_json_equal(a, b) for a, b in zip(left, right, strict=True))
+    return bool(left == right)
+
+
+ASFC_DUAL_BLOCK_MAPPED_FIELDS: tuple[tuple[str, str], ...] = (
+    ("target_contract", "target_contract"),
+    ("short_id", "short_id"),
+    ("delta_id", "delta_id"),
+    ("target_schema_path", "schema_path"),
+    ("target_schema_id", "schema_id"),
+    ("access_mode", "access_mode"),
+    ("accepted_revocation_models", "accepted_revocation_models"),
+    ("rejected_revocation_models", "rejected_revocation_models"),
+    ("authority_ingestion_order_semantic_lock", "revocation_effectiveness_semantic_lock"),
+)
+
+ASFC_SHARED_RECONCILIATION_KEYS: tuple[str, ...] = (
+    "unknown_effect_rule",
+    "automatic_retry_allowed_on_unknown",
+    "blind_retry_prohibited",
+)
+
+
+def validate_asfc_blocks_strict_equivalence(bridge: dict[str, Any]) -> None:
+    """Impõe equivalência estrita fail-closed entre asfc_v01_readonly_binding e asfc_authority_serialization_and_fencing."""
+    binding = bridge.get("asfc_v01_readonly_binding")
+    parallel = bridge.get("asfc_authority_serialization_and_fencing")
+    if not isinstance(binding, dict):
+        raise ValueError(
+            "FAIL_CLOSED: seção asfc_v01_readonly_binding ausente ou inválida na checagem de equivalência"
+        )
+    if not isinstance(parallel, dict):
+        raise ValueError(
+            "FAIL_CLOSED: seção asfc_authority_serialization_and_fencing ausente ou inválida "
+            "na checagem de equivalência"
+        )
+
+    errors: list[str] = []
+
+    for key_a, key_b in ASFC_DUAL_BLOCK_MAPPED_FIELDS:
+        if key_a not in binding:
+            errors.append(f"campo ausente em asfc_v01_readonly_binding: {key_a}")
+            continue
+        if key_b not in parallel:
+            errors.append(f"campo ausente em asfc_authority_serialization_and_fencing: {key_b}")
+            continue
+        val_a = binding[key_a]
+        val_b = parallel[key_b]
+        if not _strict_json_equal(val_a, val_b):
+            errors.append(
+                f"asfc_v01_readonly_binding.{key_a}={val_a!r} != "
+                f"asfc_authority_serialization_and_fencing.{key_b}={val_b!r}"
+            )
+
+    short_invs = binding.get("bound_invariants")
+    full_invs = parallel.get("asfc_invariants")
+    if (
+        not isinstance(short_invs, list)
+        or not short_invs
+        or not all(isinstance(item, str) and item for item in short_invs)
+        or len(set(short_invs)) != len(short_invs)
+    ):
+        errors.append("asfc_v01_readonly_binding.bound_invariants inválido")
+    elif (
+        not isinstance(full_invs, list)
+        or not full_invs
+        or not all(isinstance(item, str) and item for item in full_invs)
+        or len(set(full_invs)) != len(full_invs)
+    ):
+        errors.append("asfc_authority_serialization_and_fencing.asfc_invariants inválido")
+    elif len(short_invs) != len(full_invs):
+        errors.append(
+            f"quantidade de invariantes diverge: bound_invariants={len(short_invs)} != "
+            f"asfc_invariants={len(full_invs)}"
+        )
+    else:
+        for idx, (short_id, full_id) in enumerate(zip(short_invs, full_invs, strict=True)):
+            if not (full_id.startswith(f"{short_id}-") and len(full_id) > len(short_id) + 1):
+                errors.append(
+                    f"invariante[{idx}] diverge: bound_invariants[{idx}]={short_id!r} vs "
+                    f"asfc_invariants[{idx}]={full_id!r}"
+                )
+
+    fence_a = binding.get("execution_fence_rules")
+    fence_b = parallel.get("execution_fence")
+    if not isinstance(fence_a, dict) or not isinstance(fence_b, dict):
+        errors.append("blocos execution_fence_rules/execution_fence ausentes ou inválidos")
+    elif not _strict_json_equal(fence_a, fence_b):
+        errors.append("execution_fence_rules diverge de execution_fence")
+
+    rec_a = binding.get("effect_reconciliation_rules")
+    rec_b = parallel.get("effect_reconciliation")
+    if not isinstance(rec_a, dict) or not isinstance(rec_b, dict):
+        errors.append(
+            "blocos effect_reconciliation_rules/effect_reconciliation ausentes ou inválidos"
+        )
+    else:
+        expected_keys_a = set(ASFC_SHARED_RECONCILIATION_KEYS)
+        expected_keys_b = expected_keys_a | {"unknown_effect_disposition"}
+        if set(rec_a.keys()) != expected_keys_a:
+            errors.append(
+                f"chaves inesperadas em effect_reconciliation_rules: {sorted(rec_a.keys())!r}"
+            )
+        if set(rec_b.keys()) != expected_keys_b:
+            errors.append(f"chaves inesperadas em effect_reconciliation: {sorted(rec_b.keys())!r}")
+        for shared_key in ASFC_SHARED_RECONCILIATION_KEYS:
+            if shared_key in rec_a and shared_key in rec_b:
+                if not _strict_json_equal(rec_a[shared_key], rec_b[shared_key]):
+                    errors.append(
+                        f"effect_reconciliation_rules.{shared_key}={rec_a[shared_key]!r} != "
+                        f"effect_reconciliation.{shared_key}={rec_b[shared_key]!r}"
+                    )
+        disposition = rec_b.get("unknown_effect_disposition")
+        unknown_rule = rec_a.get("unknown_effect_rule")
+        if (
+            not isinstance(disposition, str)
+            or disposition != "QUARANTINE_OR_RECONCILE"
+            or not isinstance(unknown_rule, str)
+            or not unknown_rule.endswith(f"=> {disposition}")
+        ):
+            errors.append(
+                f"unknown_effect_disposition={disposition!r} incompatível com "
+                f"unknown_effect_rule={unknown_rule!r}"
+            )
+
+    locks_a = binding.get("epistemic_locks")
+    locks_b = parallel.get("upstream_epistemic_locks")
+    if not isinstance(locks_a, dict) or not isinstance(locks_b, dict):
+        errors.append("blocos epistemic_locks/upstream_epistemic_locks ausentes ou inválidos")
+    elif not _strict_json_equal(locks_a, locks_b):
+        errors.append("epistemic_locks diverge de upstream_epistemic_locks")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            "FAIL_CLOSED: divergência de equivalência estrita entre "
+            f"asfc_v01_readonly_binding e asfc_authority_serialization_and_fencing:\n - {joined}"
+        )
+
+
 def validate_bridge_map(
     bridge: dict[str, Any],
     schemas: dict[str, dict[str, Any]],
@@ -1670,6 +1821,7 @@ def validate_bridge_map(
     validate_mac_policy_and_containment(bridge)
     validate_asfc_v01_readonly_binding(bridge, schemas)
     validate_asfc_v0_1_parity(bridge, schemas)
+    validate_asfc_blocks_strict_equivalence(bridge)
 
 
 # ---------------------------------------------------------------------------
@@ -1996,7 +2148,143 @@ def test_governance_mac_bridge_binds_asfc_v0_1_read_only() -> None:
     bridge = load_bridge_map()
     schemas = load_canonical_schemas()
     validate_locks(bridge)
+    validate_asfc_v01_readonly_binding(bridge, schemas)
     validate_asfc_v0_1_parity(bridge, schemas)
+    validate_asfc_blocks_strict_equivalence(bridge)
+
+
+def test_asfc_dual_blocks_strict_equivalence_against_disk_bridge() -> None:
+    """Valida equivalência estrita entre asfc_v01_readonly_binding e asfc_authority_serialization_and_fencing."""
+    bridge = load_bridge_map()
+    validate_asfc_blocks_strict_equivalence(bridge)
+
+
+@pytest.mark.parametrize(
+    ("case_name", "mutator"),
+    [
+        (
+            "missing_readonly_binding_block",
+            lambda b: b.pop("asfc_v01_readonly_binding"),
+        ),
+        (
+            "missing_parallel_asfc_block",
+            lambda b: b.pop("asfc_authority_serialization_and_fencing"),
+        ),
+        (
+            "diverged_target_contract",
+            lambda b: b["asfc_authority_serialization_and_fencing"].__setitem__(
+                "target_contract", "OTHER-CONTRACT-v0.1"
+            ),
+        ),
+        (
+            "diverged_schema_path",
+            lambda b: b["asfc_authority_serialization_and_fencing"].__setitem__(
+                "schema_path", "docs/contracts/OTHER.schema.json"
+            ),
+        ),
+        (
+            "diverged_schema_id",
+            lambda b: b["asfc_authority_serialization_and_fencing"].__setitem__(
+                "schema_id", "https://example.invalid/asfc.schema.json"
+            ),
+        ),
+        (
+            "diverged_access_mode",
+            lambda b: b["asfc_authority_serialization_and_fencing"].__setitem__(
+                "access_mode", "READ_WRITE"
+            ),
+        ),
+        (
+            "diverged_accepted_revocation_models",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "accepted_revocation_models"
+            ].append("SNAPSHOT_ONLY"),
+        ),
+        (
+            "diverged_rejected_revocation_models",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "rejected_revocation_models"
+            ].__setitem__("SNAPSHOT_ONLY", "ALLOWED"),
+        ),
+        (
+            "diverged_revocation_semantic_lock",
+            lambda b: b["asfc_authority_serialization_and_fencing"].__setitem__(
+                "revocation_effectiveness_semantic_lock", "GLOBAL_IMMEDIATE_REVOCATION"
+            ),
+        ),
+        (
+            "diverged_invariants_prefix",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["asfc_invariants"].__setitem__(
+                0, "ASFC-I99-MISMATCHED-PREFIX"
+            ),
+        ),
+        (
+            "diverged_invariants_length",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["asfc_invariants"].pop(),
+        ),
+        (
+            "diverged_execution_fence_bool",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["execution_fence"].__setitem__(
+                "fencing_is_rollback", True
+            ),
+        ),
+        (
+            "diverged_execution_fence_type_int_vs_bool",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["execution_fence"].__setitem__(
+                "fencing_is_rollback", 0
+            ),
+        ),
+        (
+            "diverged_execution_fence_extra_key",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["execution_fence"].__setitem__(
+                "extra_unmapped_key", True
+            ),
+        ),
+        (
+            "diverged_reconciliation_unknown_rule",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "effect_reconciliation"
+            ].__setitem__("unknown_effect_rule", "EFFECT_STATE_UNKNOWN => PROCEED"),
+        ),
+        (
+            "diverged_reconciliation_disposition",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "effect_reconciliation"
+            ].__setitem__("unknown_effect_disposition", "PROCEED"),
+        ),
+        (
+            "diverged_reconciliation_retry_flag",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "effect_reconciliation"
+            ].__setitem__("automatic_retry_allowed_on_unknown", True),
+        ),
+        (
+            "diverged_reconciliation_extra_key",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "effect_reconciliation"
+            ].__setitem__("unexpected_flag", False),
+        ),
+        (
+            "diverged_epistemic_locks_value",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "upstream_epistemic_locks"
+            ].__setitem__("IMPLEMENTATION", "AUTHORIZED"),
+        ),
+        (
+            "diverged_epistemic_locks_extra_key",
+            lambda b: b["asfc_v01_readonly_binding"]["epistemic_locks"].__setitem__(
+                "EXTRA_LOCK", "NOT_AUTHORIZED"
+            ),
+        ),
+    ],
+)
+def test_asfc_dual_blocks_divergence_fails_closed(case_name: str, mutator: Any) -> None:
+    """Qualquer ausência, deriva de valor, tipo ou chave entre os dois blocos ASFC-v0.1 falha fechado."""
+    mutated = copy.deepcopy(load_bridge_map())
+    mutator(mutated)
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_asfc_blocks_strict_equivalence(mutated)
 
 
 def test_governance_mac_contract_references_asfc_fencing_and_quarantine(tmp_path: Path) -> None:

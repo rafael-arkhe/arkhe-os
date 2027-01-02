@@ -345,6 +345,39 @@ def test_rejects_duplicate_json_keys_and_tampered_schema(tmp_path: Path) -> None
     assert any(v.code == "B-ASI-11" for v in violations)
 
 
+@pytest.mark.parametrize(
+    ("case_id", "poisoned_json"),
+    [
+        ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("nested_nfc_key_collision", '{"outer": {"caf\u00e9": 1, "cafe\u0301": 2}}'),
+        ("float_overflow_pos", '{"score": 1e309}'),
+        ("float_overflow_neg", '{"score": -1e309}'),
+        ("surrogate_in_value", '{"bad": "\\ud800"}'),
+        ("surrogate_in_key", '{"\\ud800": 1}'),
+        ("surrogate_nested_list", '{"items": [{"nested": "\\udfff"}]}'),
+    ],
+)
+def test_f01_strict_json_rejects_nfc_collision_overflow_and_surrogates(
+    tmp_path: Path,
+    case_id: str,
+    poisoned_json: str,
+) -> None:
+    """Contrato F0.1: loads_strict_json rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    with pytest.raises(verifier.AsiConformanceError) as exc_direct:
+        verifier.loads_strict_json(poisoned_json)
+    if exc_direct.value.code != "B-ASI-11":
+        raise AssertionError(f"{case_id}: esperado B-ASI-11, obtido {exc_direct.value.code!r}")
+
+    poisoned_file = tmp_path / f"{case_id}.json"
+    poisoned_file.write_text(poisoned_json, encoding="utf-8")
+    with pytest.raises(verifier.AsiConformanceError) as exc_file:
+        verifier.load_strict_json_file(poisoned_file)
+    if exc_file.value.code != "B-ASI-11":
+        raise AssertionError(
+            f"{case_id} (arquivo): esperado B-ASI-11, obtido {exc_file.value.code!r}"
+        )
+
+
 def test_cli_is_offline_deterministic_and_fail_closed(tmp_path: Path) -> None:
     valid_file = tmp_path / "valid_result.json"
     valid_file.write_text(json.dumps(_make_valid_positive_envelope()), encoding="utf-8")

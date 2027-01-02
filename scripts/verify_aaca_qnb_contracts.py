@@ -84,7 +84,9 @@ EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_APPLICABLE",
     "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
 }
+EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
 EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
+    "NOT_TESTED",
     "UNCONFIRMED",
     "SINGLE_LAB_OBSERVED",
     "CONTESTED",
@@ -92,6 +94,7 @@ EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
     "REFUTED",
 )
 EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
+    "NOT_PROPOSED",
     "CLASSICAL_SUFFICIENT",
     "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
     "QUANTUM_CONTRIBUTION_CANDIDATE",
@@ -100,6 +103,7 @@ EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
     "FALSIFIED",
 )
 EXPECTED_COGNITIVE_FUNCTION_STATUSES: tuple[str, ...] = (
+    "NOT_PROPOSED",
     "NOT_DEMONSTRATED",
     "CORRELATIONAL_ONLY",
     "CAUSAL_CONTRIBUTION_SUPPORTED",
@@ -471,6 +475,13 @@ def validate_evidence_schema(
         )
 
     props = evidence_schema.get("properties", {})
+    if tuple(props.get("subdomain_id", {}).get("enum", [])) != EXPECTED_SUBDOMAIN_IDS:
+        violations.append(
+            Violation(
+                "QNB_SUBDOMAIN_ENUM_MISMATCH",
+                "properties.subdomain_id.enum divergente de QNB-01..QNB-08",
+            )
+        )
     if tuple(props.get("phenomenon_status", {}).get("enum", [])) != EXPECTED_PHENOMENON_STATUSES:
         violations.append(
             Violation(

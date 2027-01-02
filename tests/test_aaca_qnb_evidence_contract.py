@@ -56,7 +56,9 @@ EXPECTED_EPISTEMIC_CONTRACT_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_APPLICABLE",
     "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
 }
+EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
 EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
+    "NOT_TESTED",
     "UNCONFIRMED",
     "SINGLE_LAB_OBSERVED",
     "CONTESTED",
@@ -64,6 +66,7 @@ EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
     "REFUTED",
 )
 EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
+    "NOT_PROPOSED",
     "CLASSICAL_SUFFICIENT",
     "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
     "QUANTUM_CONTRIBUTION_CANDIDATE",
@@ -72,6 +75,7 @@ EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
     "FALSIFIED",
 )
 EXPECTED_COGNITIVE_FUNCTION_STATUSES: tuple[str, ...] = (
+    "NOT_PROPOSED",
     "NOT_DEMONSTRATED",
     "CORRELATIONAL_ONLY",
     "CAUSAL_CONTRIBUTION_SUPPORTED",
@@ -390,6 +394,8 @@ def validate_aaca_qnb_evidence_contract(repo_root: Path) -> None:
         )
 
     props = schema.get("properties", {})
+    if tuple(props.get("subdomain_id", {}).get("enum", [])) != EXPECTED_SUBDOMAIN_IDS:
+        errors.append("properties.subdomain_id.enum divergente de QNB-01..QNB-08")
     if tuple(props.get("phenomenon_status", {}).get("enum", [])) != EXPECTED_PHENOMENON_STATUSES:
         errors.append("properties.phenomenon_status.enum divergente da especificação AACA-QNB")
     if tuple(props.get("mechanism_status", {}).get("enum", [])) != EXPECTED_MECHANISM_STATUSES:
@@ -493,6 +499,7 @@ def test_qnb_i01_phenomenon_does_not_promote_mechanism() -> None:
 
     # E1 não replicado não pode declarar mecanismo quântico suportado ou emaranhamento suportado.
     for phenomenon_status, labs_count in (
+        ("NOT_TESTED", 0),
         ("UNCONFIRMED", 0),
         ("SINGLE_LAB_OBSERVED", 1),
         ("CONTESTED", 2),
@@ -527,6 +534,7 @@ def test_qnb_i02_mechanism_does_not_promote_cognitive_function() -> None:
 
     # E3=CAUSAL_CONTRIBUTION_SUPPORTED deve ser rejeitado se E2 não estiver suportado.
     for mechanism_status in (
+        "NOT_PROPOSED",
         "CLASSICAL_SUFFICIENT",
         "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
         "QUANTUM_CONTRIBUTION_CANDIDATE",
@@ -860,6 +868,31 @@ def test_aaca_qnb_rejects_trailing_line_breaks_and_degenerate_digests() -> None:
             f"degenerate_artifact_digest_{degenerate_digest[:12]}",
             candidate,
         )
+
+
+def test_aaca_qnb_baseline_levels_and_subdomain_id_validation() -> None:
+    """Aceita linha de base NOT_TESTED/NOT_PROPOSED com subdomain_id válido e rejeita subdomínio inválido."""
+    _, validator = _load_validator(REPO_ROOT)
+
+    baseline_record = _base_qnb_record(
+        evidence_id="aaca-qnb-baseline-not-tested-001",
+        phenomenon_status="NOT_TESTED",
+        mechanism_status="NOT_PROPOSED",
+        cognitive_function_status="NOT_PROPOSED",
+        experimental_context="IN_SILICO",
+        target_claim_context="IN_SILICO",
+        observable_signature="resonance_or_oscillation",
+        classical_null_model_compared=False,
+        selective_perturbation_performed=False,
+        independent_labs_count=0,
+        summary="Linha de base inicial QNB-01 sem teste experimental nem mecanismo proposto.",
+    )
+    baseline_record["subdomain_id"] = "QNB-01"
+    _assert_accepted(validator, "baseline_not_tested_not_proposed_with_qnb_01", baseline_record)
+
+    invalid_subdomain = copy.deepcopy(baseline_record)
+    invalid_subdomain["subdomain_id"] = "QNB-99"
+    _assert_rejected(validator, "invalid_subdomain_id_qnb_99", invalid_subdomain)
 
 
 def test_aaca_qnb_ci_guard_registered_under_python_o() -> None:

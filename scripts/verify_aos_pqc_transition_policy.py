@@ -202,8 +202,8 @@ FORBIDDEN_EPISTEMIC_PROMOTIONS: tuple[str, ...] = (
     "FREEZE_AUTHORIZED",
 )
 
-ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
+SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
 WSS_PQC_POLICY_BINDING_RE = re.compile(
     r'pqc_transition_policy[\s`*":=]+AOS-PQC-TRANSITION-POLICY-v0\.1'
 )
@@ -287,13 +287,33 @@ def _dedupe_and_sort_violations(violations: Sequence[Violation]) -> tuple[Violat
 
 
 def _is_valid_iso_date(value: Any) -> bool:
-    if not isinstance(value, str) or not ISO_DATE_RE.fullmatch(value):
+    if (
+        not isinstance(value, str)
+        or "\n" in value
+        or "\r" in value
+        or not ISO_DATE_RE.fullmatch(value)
+    ):
         return False
     try:
         datetime.date.fromisoformat(value)
     except ValueError:
         return False
     return True
+
+
+def _is_single_line_non_empty_str(value: Any) -> bool:
+    return (
+        isinstance(value, str) and bool(value.strip()) and "\n" not in value and "\r" not in value
+    )
+
+
+def _is_valid_sha256_prefixed(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and "\n" not in value
+        and "\r" not in value
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    )
 
 
 def _reject_non_finite_constant(token: str) -> Any:
@@ -1083,6 +1103,26 @@ def validate_evaluation_semantics(payload: dict[str, Any]) -> tuple[Violation, .
             )
         )
 
+    if isinstance(legacy_provenance, dict):
+        prov_id = legacy_provenance.get("provenance_id")
+        if not _is_single_line_non_empty_str(prov_id):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "legacy_provenance.provenance_id deve ser string não vazia em linha única "
+                    "sem \\n ou \\r",
+                )
+            )
+        artifact_digest = legacy_provenance.get("artifact_digest")
+        if not _is_valid_sha256_prefixed(artifact_digest):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "legacy_provenance.artifact_digest deve obedecer ao formato canônico "
+                    "^sha256:[0-9a-f]{64}\\Z sem \\n ou \\r",
+                )
+            )
+
     is_post_cutoff = evaluated_date >= CUTOFF_DATE
 
     if profile == "ED25519":
@@ -1230,6 +1270,14 @@ def verify_policy_evaluation(
             else CODE_SCHEMA_VALIDATION_FAILED
         )
         violations.append(Violation(code, f"schema em {err_path}: {err.message}"))
+
+    if not _is_valid_sha256_prefixed(payload.get("policy_digest")):
+        violations.append(
+            Violation(
+                CODE_SCHEMA_VALIDATION_FAILED,
+                "policy_digest deve obedecer ao formato canônico ^sha256:[0-9a-f]{64}\\Z sem \\n ou \\r",
+            )
+        )
 
     violations.extend(validate_evaluation_semantics(payload))
     sorted_violations = _dedupe_and_sort_violations(violations)
@@ -1443,6 +1491,9 @@ def _make_evaluation_self_test_cases() -> tuple[
 
     tampered_cutoff = build_policy_evaluation_fixture()
     tampered_cutoff["transition_policy"]["cutoff_date"] = "2029-01-01"
+
+    trailing_newline_digest = build_policy_evaluation_fixture()
+    trailing_newline_digest["policy_digest"] = trailing_newline_digest["policy_digest"] + "\n"
 
     forged_prov_at_cutoff = _valid_legacy_provenance()
     forged_prov_at_cutoff["origin_signed_date"] = CUTOFF_DATE
@@ -1704,6 +1755,12 @@ def _make_evaluation_self_test_cases() -> tuple[
             ),
             False,
             CODE_INVALID_ISO_DATE,
+        ),
+        (
+            "negative_policy_digest_trailing_newline",
+            trailing_newline_digest,
+            False,
+            CODE_SCHEMA_VALIDATION_FAILED,
         ),
     )
 

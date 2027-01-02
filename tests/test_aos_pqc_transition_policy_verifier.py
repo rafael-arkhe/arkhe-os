@@ -777,3 +777,77 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
     )
     assert "negative_asi_conformance_schema_cutoff_date_drift" in case_ids
     assert case_ids["negative_asi_conformance_schema_cutoff_date_drift"]["passed"] is True
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\r\n"])
+def test_rejects_trailing_newline_and_cr_in_policy_digest_and_provenance_under_python_o(
+    tmp_path: Path,
+    suffix: str,
+) -> None:
+    """Teste consumidor fail-closed (imune a python3 -O): rejeita \\n/\\r em policy_digest e provenance."""
+    schema, schema_sha, c14n, c14n_sha, doc, doc_sha = _load_canonical_artifacts()
+
+    bad_digest_payload = verifier.build_policy_evaluation_fixture()
+    bad_digest_payload["policy_digest"] = bad_digest_payload["policy_digest"] + suffix
+    report = verifier.verify_policy_evaluation(
+        schema,
+        c14n,
+        doc,
+        bad_digest_payload,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+        c14n_profile_path=str(C14N_PROFILE_PATH),
+        c14n_profile_sha256=c14n_sha,
+        doc_path=str(DOC_PATH),
+        doc_sha256=doc_sha,
+    )
+    if report.passed is not False or report.status != "REJECTED_FAIL_CLOSED":
+        raise AssertionError(f"policy_digest com {suffix!r} foi aceito indevidamente: {report!r}")
+    if verifier.CODE_SCHEMA_VALIDATION_FAILED not in _violation_codes(report):
+        raise AssertionError(
+            f"esperado {verifier.CODE_SCHEMA_VALIDATION_FAILED!r} para policy_digest com {suffix!r}"
+        )
+
+    bad_digest_path = tmp_path / f"policy_digest_{repr(suffix).strip(chr(39))}.json"
+    bad_digest_path.write_text(json.dumps(bad_digest_payload, indent=2), encoding="utf-8")
+    proc = _run_cli_optimized("--evaluation", str(bad_digest_path), "--json")
+    if proc.returncode != 1:
+        raise AssertionError(
+            f"CLI sob python3 -O aceitou policy_digest com {suffix!r}: {proc.stdout}"
+        )
+    cli_payload = json.loads(proc.stdout)
+    if cli_payload.get("passed") is not False:
+        raise AssertionError(f"CLI retornou passed!=False para policy_digest com {suffix!r}")
+
+    for prov_field in ("provenance_id", "artifact_digest"):
+        prov = {
+            "provenance_id": "legacy-receipt-2027-12-31-0001",
+            "origin_signed_date": "2027-12-31",
+            "artifact_digest": "sha256:" + "a" * 64,
+        }
+        prov[prov_field] = prov[prov_field] + suffix
+        bad_prov_payload = verifier.build_policy_evaluation_fixture(
+            operation="verify",
+            signature_profile="ED25519",
+            evaluated_date="2028-01-01",
+            usage_mode="legacy-use",
+            legacy_provenance=prov,
+            verdict="ALLOW_LEGACY_VERIFY_ONLY",
+            rejection_code=None,
+        )
+        prov_report = verifier.verify_policy_evaluation(
+            schema,
+            c14n,
+            doc,
+            bad_prov_payload,
+            schema_path=str(SCHEMA_PATH),
+            schema_sha256=schema_sha,
+            c14n_profile_path=str(C14N_PROFILE_PATH),
+            c14n_profile_sha256=c14n_sha,
+            doc_path=str(DOC_PATH),
+            doc_sha256=doc_sha,
+        )
+        if prov_report.passed is not False:
+            raise AssertionError(
+                f"legacy_provenance.{prov_field} com {suffix!r} foi aceito indevidamente"
+            )

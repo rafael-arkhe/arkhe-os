@@ -142,7 +142,7 @@ EXPECTED_X_AOS_LISTS: dict[str, tuple[str, ...]] = {
     "pqc_signature_profiles": PQC_CLOSED_SIGNATURE_PROFILES,
 }
 
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
 
 AGI_GO_MATRIX_REL = agi_go_f0_ssot.ADVERSARIAL_MATRIX_REL
 AGI_GO_F0_SCHEMAS: tuple[str, ...] = agi_go_f0_ssot.EXPECTED_AGI_GO_SCHEMAS
@@ -268,11 +268,18 @@ class VerificationReport:
 
 
 def _is_non_empty_str(value: Any) -> bool:
-    return isinstance(value, str) and bool(value.strip())
+    return (
+        isinstance(value, str) and bool(value.strip()) and "\n" not in value and "\r" not in value
+    )
 
 
 def _is_valid_sha256_prefixed(value: Any) -> bool:
-    return isinstance(value, str) and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    return (
+        isinstance(value, str)
+        and "\n" not in value
+        and "\r" not in value
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    )
 
 
 def _reject_non_finite_constant(token: str) -> Any:
@@ -527,13 +534,22 @@ def verify_homologation_report(
             )
         )
 
-    # 2. Digest canônico do envelope.
+    # 2. Identificador de relatório e digest canônico do envelope.
+    report_id = report.get("report_id")
+    if not _is_non_empty_str(report_id):
+        violations.append(
+            Violation(
+                "SCHEMA_VALIDATION_FAILED",
+                "report_id deve ser string não vazia em linha única sem \\n ou \\r",
+            )
+        )
+
     report_digest = report.get("report_digest")
     if not _is_valid_sha256_prefixed(report_digest):
         violations.append(
             Violation(
                 "MISSING_EVIDENCE_SHA256",
-                "report_digest deve obedecer ao formato canônico ^sha256:[0-9a-f]{64}$",
+                "report_digest deve obedecer ao formato canônico ^sha256:[0-9a-f]{64}\\Z sem \\n ou \\r",
             )
         )
 
@@ -556,7 +572,28 @@ def verify_homologation_report(
             )
         exec_id = indep.get("executor_identity")
         verifier_id = indep.get("verifier_identity")
-        if _is_non_empty_str(exec_id) and _is_non_empty_str(verifier_id):
+        if not _is_non_empty_str(exec_id):
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    "independent_verification.executor_identity deve ser string não vazia "
+                    "em linha única sem \\n ou \\r",
+                )
+            )
+        if not _is_non_empty_str(verifier_id):
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    "independent_verification.verifier_identity deve ser string não vazia "
+                    "em linha única sem \\n ou \\r",
+                )
+            )
+        if (
+            isinstance(exec_id, str)
+            and bool(exec_id.strip())
+            and isinstance(verifier_id, str)
+            and bool(verifier_id.strip())
+        ):
             if exec_id.strip().casefold() == verifier_id.strip().casefold():
                 violations.append(
                     Violation(
@@ -1184,6 +1221,19 @@ def _make_self_test_cases() -> tuple[
     def _forbidden_substrate(doc: dict[str, Any]) -> None:
         doc["substrate"] = "Kernel Arkhe"
 
+    def _report_id_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["report_id"] = doc["report_id"] + "\n"
+
+    def _executor_identity_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["independent_verification"]["executor_identity"] = (
+            doc["independent_verification"]["executor_identity"] + "\n"
+        )
+
+    def _verifier_identity_trailing_newline(doc: dict[str, Any]) -> None:
+        doc["independent_verification"]["verifier_identity"] = (
+            doc["independent_verification"]["verifier_identity"] + "\n"
+        )
+
     def _pqc_ed25519_pre_cutoff(doc: dict[str, Any]) -> None:
         doc["pqc_policy_compliance"]["signature_profile"] = "ED25519"
         doc["pqc_policy_compliance"]["evaluated_date"] = pqc_policy.ED25519_DEPRECATED_UNTIL
@@ -1351,6 +1401,27 @@ def _make_self_test_cases() -> tuple[
             False,
             pqc_policy.CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
             _pqc_ed25519_verify_post_cutoff_no_provenance,
+        ),
+        (
+            "negative_report_id_trailing_newline",
+            True,
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _report_id_trailing_newline,
+        ),
+        (
+            "negative_executor_identity_trailing_newline",
+            True,
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _executor_identity_trailing_newline,
+        ),
+        (
+            "negative_verifier_identity_trailing_newline",
+            True,
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _verifier_identity_trailing_newline,
         ),
     )
 

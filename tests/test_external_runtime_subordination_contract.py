@@ -29,6 +29,7 @@ from __future__ import annotations
 import ast
 import copy
 import json
+import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -83,6 +84,22 @@ EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
 }
 EXPECTED_CI_CMD = "python3 -O -m pytest tests/test_external_runtime_subordination_contract.py -q"
 
+ERSC_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
+ERSC_PREFIXED_DIGEST_RE = re.compile(r"^(sha256|blake3):[0-9a-f]{64}\Z")
+ERSC_IDENTIFIER_FIELD_PATHS: tuple[tuple[str, ...], ...] = (
+    ("record_id",),
+    ("runtime_profile", "runtime_version_ref"),
+    ("subordination_envelope", "scope_id"),
+    ("execution_fence", "target_resource_id"),
+    ("egress_and_identity_containment", "egress_policy_ref"),
+    ("provenance_binding", "executor_identity_ref"),
+    ("provenance_binding", "independent_verifier_identity_ref"),
+)
+ERSC_PREFIXED_DIGEST_FIELD_PATHS: tuple[tuple[str, ...], ...] = (
+    ("subordination_envelope", "capability_envelope_digest"),
+    ("provenance_binding", "artifact_digest"),
+)
+
 
 def _require(condition: bool, message: str) -> None:
     """Asserção explícita imune a `python3 -O` (`PYTHONOPTIMIZE=1`)."""
@@ -96,7 +113,7 @@ def _build_strict_format_checker() -> FormatChecker:
 
     @checker.checks("date-time")
     def _check_strict_rfc3339_utc(value: object) -> bool:
-        if not isinstance(value, str) or not value.endswith("Z"):
+        if not isinstance(value, str) or "\n" in value or "\r" in value or not value.endswith("Z"):
             return False
         try:
             datetime.fromisoformat(value[:-1] + "+00:00")
@@ -236,6 +253,30 @@ def _validate_ersc_record(schema: dict[str, Any], record: dict[str, Any]) -> lis
             errors.append(
                 "$.subordination_batch: deve coincidir com runtime_profile.subordination_batch"
             )
+
+    def _get_nested(obj: dict[str, Any], path_parts: tuple[str, ...]) -> Any:
+        curr: Any = obj
+        for part in path_parts:
+            if not isinstance(curr, dict):
+                return None
+            curr = curr.get(part)
+        return curr
+
+    for field_path in ERSC_IDENTIFIER_FIELD_PATHS:
+        val = _get_nested(record, field_path)
+        if isinstance(val, str) and (
+            "\n" in val or "\r" in val or not ERSC_IDENTIFIER_RE.fullmatch(val)
+        ):
+            dotted = ".".join(field_path)
+            errors.append(f"$.{dotted}: identificador contém \\n/\\r ou viola padrão estrito \\Z")
+
+    for field_path in ERSC_PREFIXED_DIGEST_FIELD_PATHS:
+        val = _get_nested(record, field_path)
+        if isinstance(val, str) and (
+            "\n" in val or "\r" in val or not ERSC_PREFIXED_DIGEST_RE.fullmatch(val)
+        ):
+            dotted = ".".join(field_path)
+            errors.append(f"$.{dotted}: digest contém \\n/\\r ou viola padrão estrito \\Z")
 
     return errors
 
@@ -1480,6 +1521,35 @@ def test_ci_contracts_guard_registers_external_runtime_subordination_under_pytho
         f"FAIL_CLOSED: passo obrigatório ausente em {WORKFLOW_REL_PATH.as_posix()}: "
         f"{EXPECTED_CI_CMD}",
     )
+
+
+def test_ersc_nine_fields_reject_trailing_newline_and_cr_fail_closed() -> None:
+    """Teste consumidor fail-closed (imune a python3 -O): rejeita \\n final e \\r nos 9 campos ERSC."""
+    schema = validate_contract_metadata(REPO_ROOT)
+    all_nine_paths = ERSC_IDENTIFIER_FIELD_PATHS + ERSC_PREFIXED_DIGEST_FIELD_PATHS
+    _require(
+        len(all_nine_paths) == 9,
+        f"FAIL_CLOSED: esperados exatamente 9 campos ERSC auditados, obtido {len(all_nine_paths)}",
+    )
+
+    for suffix_label, suffix in (
+        ("trailing_lf", "\n"),
+        ("trailing_cr", "\r"),
+        ("trailing_crlf", "\r\n"),
+    ):
+        for field_path in all_nine_paths:
+            candidate = copy.deepcopy(_make_valid_record(profile_id="SSH_GATEWAY"))
+            target: Any = candidate
+            for part in field_path[:-1]:
+                target = target[part]
+            leaf = field_path[-1]
+            target[leaf] = str(target[leaf]) + suffix
+            dotted = ".".join(field_path)
+            errors = _assert_rejected(schema, f"{dotted}_{suffix_label}", candidate)
+            _require(
+                any(dotted in err for err in errors),
+                f"FAIL_CLOSED: erro esperado para {dotted} ({suffix_label}) ausente: {errors}",
+            )
 
 
 def test_suite_contains_no_bare_assert_statements_for_python_o_safety() -> None:

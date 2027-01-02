@@ -37,6 +37,11 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from _strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+
+try:
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import SchemaError, ValidationError
 
@@ -322,37 +327,14 @@ def _is_non_empty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    raise SptTxnVerifierError(
-        AND_SPT_JSON_PARSE_ERROR,
-        f"constante numérica não finita proibida em JSON: {token!r}",
-    )
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise SptTxnVerifierError(
-                AND_SPT_JSON_PARSE_ERROR,
-                f"chave JSON duplicada detectada (fail-closed): {key!r}",
-            )
-        result[key] = value
-    return result
-
-
 def loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT `scripts/_strict_json_f01.py`."""
     try:
-        return json.loads(
-            raw,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_non_finite_constant,
-        )
-    except json.JSONDecodeError as exc:
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
         raise SptTxnVerifierError(
             AND_SPT_JSON_PARSE_ERROR,
-            f"JSON inválido: {exc}",
+            exc.message,
         ) from exc
 
 
@@ -1802,6 +1784,30 @@ def run_self_test(
             observed_codes=n6_codes,
         )
     )
+
+    # 8b. Negativos F0.1: colisão NFC, overflow IEEE-754 (1e309) e surrogate UTF-8 (\ud800)
+    f01_negative_cases: tuple[tuple[str, str], ...] = (
+        ("negative_f01_nfc_key_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("negative_f01_ieee754_overflow", '{"ttl_ns": 1e309}'),
+        ("negative_f01_utf8_surrogate", r'{"spt_txn_id": "\ud800"}'),
+    )
+    for f01_name, raw_payload in f01_negative_cases:
+        try:
+            loads_strict_json(raw_payload)
+            f01_ok = True
+            f01_codes: tuple[str, ...] = ()
+        except SptTxnVerifierError as exc:
+            f01_ok = False
+            f01_codes = (exc.code,)
+        vectors.append(
+            _evaluate_self_test_vector(
+                name=f01_name,
+                expected_valid=False,
+                expected_codes=(AND_SPT_JSON_PARSE_ERROR,),
+                observed_valid=f01_ok,
+                observed_codes=f01_codes,
+            )
+        )
 
     # 9. Negativo 7: tamper de referência AOS-PQC
     bad_aos_ref = _sample_valid_spt_payload(algorithm="ML-DSA-65", with_pqc_compliance=True)

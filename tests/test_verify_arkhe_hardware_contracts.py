@@ -121,6 +121,18 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             verifier.VIOLATION_LITERATURE_FACTUAL_DRIFT,
         )
 
+        for fixed_len_case in (
+            "fixed_length_bounds_missing_prefixed_digest_max_length",
+            "fixed_length_bounds_missing_c14n_signature_hex_max_length",
+            "fixed_length_bounds_missing_partner_utc_timestamp_max_length",
+        ):
+            self.assertIn(fixed_len_case, cases_by_name)
+            self.assertTrue(cases_by_name[fixed_len_case]["rejected_fail_closed"])
+            self.assertEqual(
+                cases_by_name[fixed_len_case]["expected_code"],
+                verifier.VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            )
+
     def test_partner_package_digest_description_uses_hardware_c14n_profile(self) -> None:
         partner_path = REPO_ROOT / verifier.PARTNER_PACKAGE_SCHEMA_REL
         doc = json.loads(partner_path.read_text(encoding="utf-8"))
@@ -343,6 +355,106 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertIsNone(SHA256_PREFIXED_RE.match(trailing_nl_digest))
         self.assertIsNone(SHA256_PREFIXED_RE.match(valid_digest + "\r\n"))
         self.assertNotRegex(trailing_nl_digest, SHA256_PREFIXED_RE)
+
+    def test_rejects_mutation_removing_max_length_on_fixed_length_nodes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+
+            arch_path = tmp_root / verifier.ARCHITECTURE_SCHEMA_REL
+            arch_doc = json.loads(arch_path.read_text(encoding="utf-8"))
+            arch_doc["$defs"]["PrefixedDigest"].pop("maxLength", None)
+            arch_path.write_text(json.dumps(arch_doc, indent=2), encoding="utf-8")
+
+            c14n_path = tmp_root / verifier.CANONICALIZATION_PROFILE_REL
+            c14n_doc = json.loads(c14n_path.read_text(encoding="utf-8"))
+            c14n_doc["hardware_signature_envelope"]["envelope_schema"]["properties"][
+                "payload_digest"
+            ].pop("maxLength", None)
+            c14n_path.write_text(json.dumps(c14n_doc, indent=2), encoding="utf-8")
+
+            partner_path = tmp_root / verifier.PARTNER_PACKAGE_SCHEMA_REL
+            partner_doc = json.loads(partner_path.read_text(encoding="utf-8"))
+            partner_doc["$defs"]["UtcTimestamp"].pop("maxLength", None)
+            partner_path.write_text(json.dumps(partner_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--check-locks", "--repo-root", str(tmp_root), "--json")
+            self.assertEqual(proc.returncode, verifier.EXIT_FAIL_CLOSED)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+
+            length_violations = [
+                v
+                for v in payload["violations"]
+                if v["code"] == verifier.VIOLATION_FIXED_LENGTH_BOUNDS_MISSING
+            ]
+            violation_paths = {v["path"] for v in length_violations}
+            self.assertIn(
+                f"{verifier.ARCHITECTURE_SCHEMA_REL}#/$defs/PrefixedDigest",
+                violation_paths,
+            )
+            self.assertIn(
+                f"{verifier.CANONICALIZATION_PROFILE_REL}#/hardware_signature_envelope/"
+                "envelope_schema/properties/payload_digest",
+                violation_paths,
+            )
+            self.assertIn(
+                f"{verifier.PARTNER_PACKAGE_SCHEMA_REL}#/$defs/UtcTimestamp",
+                violation_paths,
+            )
+
+    def test_all_17_fixed_length_nodes_enforce_exact_bounds_and_reject_trailing_newline(
+        self,
+    ) -> None:
+        self.assertEqual(len(verifier.EXPECTED_FIXED_LENGTH_SCHEMA_NODES), 17)
+        target_files = {rel for rel, _, _ in verifier.EXPECTED_FIXED_LENGTH_SCHEMA_NODES}
+        self.assertEqual(len(target_files), 14)
+
+        sample_by_length: dict[int, tuple[str, str, str]] = {
+            71: ("sha256:" + ("a" * 64), "sha256:" + ("a" * 63), "sha256:" + ("a" * 65)),
+            64: ("a" * 64, "a" * 63, "a" * 65),
+            128: ("b" * 128, "b" * 127, "b" * 129),
+            30: (
+                "2027-01-02T12:34:56.123456789Z",
+                "2027-01-02T12:34:56.12345678Z",
+                "2027-01-02T12:34:56.1234567890Z",
+            ),
+        }
+
+        validator_cls = verifier.Draft202012Validator
+        for rel_path, node_path, expected_len in verifier.EXPECTED_FIXED_LENGTH_SCHEMA_NODES:
+            doc = json.loads((REPO_ROOT / rel_path).read_text(encoding="utf-8"))
+            node = verifier._resolve_json_node(doc, node_path)
+            pointer = "/".join(node_path)
+            with self.subTest(schema=rel_path, node=pointer):
+                self.assertIsInstance(node, dict)
+                self.assertTrue(
+                    verifier._is_exact_int(node.get("minLength"), expected_len),
+                    f"{rel_path}#/{pointer}: minLength deve ser {expected_len}",
+                )
+                self.assertTrue(
+                    verifier._is_exact_int(node.get("maxLength"), expected_len),
+                    f"{rel_path}#/{pointer}: maxLength deve ser {expected_len}",
+                )
+                if validator_cls is not None:
+                    valid_val, short_val, long_val = sample_by_length[expected_len]
+                    validator = validator_cls(node)
+                    self.assertTrue(
+                        validator.is_valid(valid_val),
+                        f"{rel_path}#/{pointer}: valor canônico de {expected_len} chars deve ser aceito",
+                    )
+                    self.assertFalse(
+                        validator.is_valid(valid_val + "\n"),
+                        f"{rel_path}#/{pointer}: valor com '\\n' final deve ser rejeitado",
+                    )
+                    self.assertFalse(
+                        validator.is_valid(short_val),
+                        f"{rel_path}#/{pointer}: valor curto deve ser rejeitado",
+                    )
+                    self.assertFalse(
+                        validator.is_valid(long_val),
+                        f"{rel_path}#/{pointer}: valor longo deve ser rejeitado",
+                    )
 
 
 if __name__ == "__main__":

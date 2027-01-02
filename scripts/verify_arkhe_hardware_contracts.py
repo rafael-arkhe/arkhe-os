@@ -84,6 +84,47 @@ V02_EVIDENCE_SCHEMAS: tuple[str, ...] = (
 
 ALL_HARDWARE_CONTRACTS: tuple[str, ...] = TOP_LEVEL_HARDWARE_CONTRACTS + V02_EVIDENCE_SCHEMAS
 
+TOP_LEVEL_HARDWARE_SCHEMA_CONTRACTS: tuple[str, ...] = tuple(
+    path for path in TOP_LEVEL_HARDWARE_CONTRACTS if path.endswith(".schema.json")
+)
+
+VIOLATION_FIXED_LENGTH_BOUNDS_MISSING = "FIXED_LENGTH_BOUNDS_MISSING"
+
+# Os 17 nós de comprimento fixo em 14 contratos ARKHE-HARDWARE-* que exigem
+# minLength e maxLength exatos para eliminar bypass de trailing newline (`\n`).
+# Formato: (caminho_relativo, caminho_no_json, comprimento_exato).
+EXPECTED_FIXED_LENGTH_SCHEMA_NODES: tuple[tuple[str, tuple[str, ...], int], ...] = (
+    *(
+        (rel_path, ("$defs", "PrefixedDigest"), 71)
+        for rel_path in TOP_LEVEL_HARDWARE_SCHEMA_CONTRACTS
+    ),
+    (
+        "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json",
+        ("$defs", "PrefixedDigest"),
+        71,
+    ),
+    (
+        "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json",
+        ("hardware_signature_envelope", "envelope_schema", "properties", "payload_digest"),
+        64,
+    ),
+    (
+        "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json",
+        ("hardware_signature_envelope", "envelope_schema", "properties", "public_key_hex"),
+        64,
+    ),
+    (
+        "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json",
+        ("hardware_signature_envelope", "envelope_schema", "properties", "signature_hex"),
+        128,
+    ),
+    (
+        "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json",
+        ("$defs", "UtcTimestamp"),
+        30,
+    ),
+)
+
 ARCHITECTURE_SCHEMA_REL = "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json"
 CALIBRATION_PROFILES_SCHEMA_REL = (
     "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
@@ -1894,6 +1935,59 @@ def evaluate_hardware_evidence_promotion(
     )
 
 
+def _resolve_json_node(doc: dict[str, Any], node_path: tuple[str, ...]) -> Any:
+    current: Any = doc
+    for key in node_path:
+        if not isinstance(current, dict) or key not in current:
+            return None
+        current = current[key]
+    return current
+
+
+def _is_exact_int(value: Any, expected: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value == expected
+
+
+def _check_fixed_length_bounds(
+    docs: dict[str, dict[str, Any]],
+    violations: list[Violation],
+) -> None:
+    """Exige `minLength` e `maxLength` exatos nos 17 nós de comprimento fixo (fail-closed)."""
+    for rel_path, node_path, expected_len in EXPECTED_FIXED_LENGTH_SCHEMA_NODES:
+        doc = docs.get(rel_path)
+        if doc is None:
+            continue
+        pointer = "/".join(node_path)
+        node = _resolve_json_node(doc, node_path)
+        if not isinstance(node, dict):
+            violations.append(
+                Violation(
+                    code=VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+                    path=f"{rel_path}#/{pointer}",
+                    message=(
+                        f"Nó de comprimento fixo ausente ou inválido em {pointer}; "
+                        f"esperado objeto com minLength={expected_len} e maxLength={expected_len}."
+                    ),
+                )
+            )
+            continue
+
+        min_len = node.get("minLength")
+        max_len = node.get("maxLength")
+        if not (_is_exact_int(min_len, expected_len) and _is_exact_int(max_len, expected_len)):
+            violations.append(
+                Violation(
+                    code=VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+                    path=f"{rel_path}#/{pointer}",
+                    message=(
+                        f"Limites de comprimento fixo inválidos ou ausentes em {pointer}: "
+                        f"esperado minLength={expected_len} e maxLength={expected_len}, "
+                        f"encontrado minLength={min_len!r}, maxLength={max_len!r}."
+                    ),
+                )
+            )
+
+
 def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
     """Valida os 18 contratos ARKHE-HARDWARE-* em modo offline fail-closed."""
     violations: list[Violation] = []
@@ -1904,6 +1998,7 @@ def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
     _check_sectoral_h4_gates(docs, violations)
     _check_v02_canonicalization_and_floats(docs, violations)
     _check_pqc_transition_policy_binding(docs, violations)
+    _check_fixed_length_bounds(docs, violations)
 
     passed = len(violations) == 0
     return VerificationReport(
@@ -2098,6 +2193,26 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
 
         _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
 
+    def remove_max_length_prefixed_digest(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["$defs"]["PrefixedDigest"].pop("maxLength", None)
+
+        _mutate_json(root / ARCHITECTURE_SCHEMA_REL, mutate)
+
+    def remove_max_length_c14n_signature_hex(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["hardware_signature_envelope"]["envelope_schema"]["properties"][
+                "signature_hex"
+            ].pop("maxLength", None)
+
+        _mutate_json(root / CANONICALIZATION_PROFILE_REL, mutate)
+
+    def remove_max_length_partner_utc_timestamp(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["$defs"]["UtcTimestamp"].pop("maxLength", None)
+
+        _mutate_json(root / PARTNER_PACKAGE_SCHEMA_REL, mutate)
+
     return [
         ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
         (
@@ -2181,6 +2296,21 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             "literature_ref_agora_2026_factual_drift",
             VIOLATION_LITERATURE_FACTUAL_DRIFT,
             drift_agora_2026_reference,
+        ),
+        (
+            "fixed_length_bounds_missing_prefixed_digest_max_length",
+            VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            remove_max_length_prefixed_digest,
+        ),
+        (
+            "fixed_length_bounds_missing_c14n_signature_hex_max_length",
+            VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            remove_max_length_c14n_signature_hex,
+        ),
+        (
+            "fixed_length_bounds_missing_partner_utc_timestamp_max_length",
+            VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            remove_max_length_partner_utc_timestamp,
         ),
     ]
 

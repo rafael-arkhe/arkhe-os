@@ -9,19 +9,24 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
    `docs/contracts/AOS-PROVENANCE-001.schema.json`:
    - conformidade JSON Schema Draft 2020-12 (`Draft202012Validator.check_schema`);
    - fechamento recursivo de objetos estruturais (`additionalProperties: false`);
+   - separação dos 3 eixos independentes (`E1`: `phenomenon_status`,
+     `E2`: `mechanism_status`, `E3`: `cognitive_function_status`);
    - declaração completa dos 8 invariantes `QNB-I01..QNB-I08`, travas epistêmicas
-     fail-closed e composição por `$ref` imutável para `AOS-PROVENANCE-001.schema.json`.
+     fail-closed, fronteiras de não-duplicação (`5AbRU8ztsm4`, `KznDTqcAhNc`,
+     `DSqVlhPf-uU`) e composição por `$ref` imutável para
+     `AOS-PROVENANCE-001.schema.json`.
 2. `--record <path>`: executa validação explícita em 2 camadas sobre um registro
    `aaca.qnb.evidence.v0.1`:
    - Camada 1: JSON Schema Draft 2020-12 com `referencing.Registry` offline e
      `FormatChecker` RFC 3339 UTC estrito;
-   - Camada 2: Validação semântica e cross-field (`QNB-I04` sem autoverificação,
-     `QNB-I06` intervalo de incerteza coerente e não-supressão de negativos,
-     `QNB-I07` digests não degenerados e datas calendáricas gregorianas reais).
+   - Camada 2: Validação semântica e cross-field (proibição de autoverificação em
+     `AOS-PROVENANCE-001`, digests não degenerados, datas calendáricas gregorianas
+     reais e defesa em profundidade para `QNB-I01..QNB-I08`).
 3. `--self-test`: executa `--check-contracts` no repositório alvo e uma bateria
-   determinística em memória cobrindo casos positivos (4 tipos de registro + proveniência
-   v0.1/v0.4), casos negativos para todos os invariantes `QNB-I01..QNB-I08`, parser JSON
-   estrito (BOM, chaves duplicadas, `NaN`/`Infinity`) e mutações de schema.
+   determinística em memória cobrindo casos positivos (proveniência v0.1/v0.4),
+   casos negativos para todos os invariantes `QNB-I01..QNB-I08`, fronteiras de
+   não-duplicação, parser JSON estrito (BOM, chaves duplicadas, `NaN`/`Infinity`)
+   e mutações de schema.
 4. `--json`: emite relatório JSON determinístico (`sort_keys=True`).
 """
 
@@ -63,56 +68,66 @@ EXPECTED_EFFECT_SCHEMA_ID = "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.s
 EXPECTED_RECOVERY_SCHEMA_ID = "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
 
 EXPECTED_INVARIANTS: tuple[str, ...] = tuple(f"QNB-I{i:02d}" for i in range(1, 9))
-EXPECTED_EVIDENCE_TIERS: tuple[str, ...] = (
-    "LITERATURE_SYNTHESIS",
-    "THEORETICAL_MODEL",
-    "NUMERICAL_SIMULATION",
-    "IN_VITRO_BENCH",
-    "IN_VIVO_CONTROLLED",
-)
-EXPECTED_RECORD_TYPES: tuple[str, ...] = (
-    "AI_HYPOTHESIS",
-    "SIMULATION_RESULT",
-    "EXPERIMENTAL_MEASUREMENT",
-    "INDEPENDENT_VALIDATION_REPORT",
-)
-EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
-    "IMPLEMENTATION": "NOT_AUTHORIZED",
-    "DEPLOYMENT": "NOT_AUTHORIZED",
-    "FREEZE": "NOT_AUTHORIZED",
-    "CLINICAL_APPLICATION": "NOT_AUTHORIZED",
-    "HUMAN_SUBJECT_DATA": "NOT_AUTHORIZED",
-    "FAIL_CLOSED_VERDICT": "INDETERMINATE",
+EXPECTED_AXES: dict[str, str] = {
+    "E1": "phenomenon_status",
+    "E2": "mechanism_status",
+    "E3": "cognitive_function_status",
 }
-EXPECTED_ATTESTATION_KEYS: tuple[str, ...] = (
-    "qnb_i01_tiered_epistemic_separation",
-    "qnb_i02_no_ai_or_sim_as_experiment",
-    "qnb_i03_readonly_provenance_bound",
-    "qnb_i04_no_self_verification",
-    "qnb_i05_authority_ineligible_action_gate",
-    "qnb_i06_uncertainty_and_negative_results_preserved",
-    "qnb_i07_draft202012_rfc3339_f01_hygiene",
-    "qnb_i08_fail_closed_epistemic_locks",
+EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
+    "DOMAIN_STATE": "PROPOSED",
+    "SPECIFICATION": "NOT_FROZEN",
+    "COGNITIVE_FUNCTION": "NOT_DEMONSTRATED",
+    "AGI_NECESSITY": "NOT_ESTABLISHED",
+    "ASI_RELEVANCE": "NOT_ESTABLISHED",
+    "IMPLEMENTATION": "NOT_APPLICABLE",
+    "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
+}
+EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
+    "UNCONFIRMED",
+    "SINGLE_LAB_OBSERVED",
+    "CONTESTED",
+    "REPLICATED",
+    "REFUTED",
 )
+EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
+    "CLASSICAL_SUFFICIENT",
+    "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
+    "QUANTUM_CONTRIBUTION_CANDIDATE",
+    "QUANTUM_MECHANISM_SUPPORTED",
+    "QUANTUM_ENTANGLEMENT_SUPPORTED",
+    "FALSIFIED",
+)
+EXPECTED_COGNITIVE_FUNCTION_STATUSES: tuple[str, ...] = (
+    "NOT_DEMONSTRATED",
+    "CORRELATIONAL_ONLY",
+    "CAUSAL_CONTRIBUTION_SUPPORTED",
+    "NOT_APPLICABLE",
+    "REFUTED",
+)
+EXPECTED_BOUNDARY_NON_DUPLICATION: dict[str, dict[str, Any]] = {
+    "arkhe_qgen": {"loop_id": "5AbRU8ztsm4", "replaces_loop": False},
+    "arkhe_biomedical_ai": {"loop_id": "KznDTqcAhNc", "replaces_loop": False},
+    "arkhe_exp_qnp": {"loop_id": "DSqVlhPf-uU", "replaces_loop": False},
+}
+CONTEXT_ORDER: dict[str, int] = {
+    "IN_SILICO": 0,
+    "IN_VITRO": 1,
+    "EX_VIVO": 2,
+    "IN_VIVO_ANIMAL": 3,
+    "IN_VIVO_HUMAN": 4,
+}
 
 UTC_TIMESTAMP_RE = re.compile(
     r"\A[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
     r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z\Z",
     re.ASCII,
 )
-PREFIXED_DIGEST_RE = re.compile(r"\A(sha256|blake3):[0-9a-f]{64}\Z", re.ASCII)
 DEGENERATE_DIGESTS: frozenset[str] = frozenset(
     {
         f"sha256:{'0' * 64}",
         f"sha256:{'f' * 64}",
         f"blake3:{'0' * 64}",
         f"blake3:{'f' * 64}",
-    }
-)
-GENESIS_DIGESTS: frozenset[str] = frozenset(
-    {
-        f"sha256:{'0' * 64}",
-        f"blake3:{'0' * 64}",
     }
 )
 
@@ -175,7 +190,7 @@ class VerifierReport:
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """Rejeita chaves duplicadas no mesmo objeto JSON em modo fail-closed (QNB-I07)."""
+    """Rejeita chaves duplicadas no mesmo objeto JSON em modo fail-closed."""
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
@@ -188,7 +203,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _reject_non_finite_constant(token: str) -> Any:
-    """Rejeita constantes JSON não finitas (`NaN`, `Infinity`, `-Infinity`) (QNB-I07)."""
+    """Rejeita constantes JSON não finitas (`NaN`, `Infinity`, `-Infinity`)."""
     raise AacaQnbVerifierError(
         "JSON_NON_FINITE",
         f"constante JSON não finita proibida: {token!r}",
@@ -280,15 +295,10 @@ def build_strict_format_checker() -> FormatChecker:
 def check_closed_objects_recursive(node: Any, path: str, violations: list[Violation]) -> None:
     """Verifica recursivamente se objetos estruturais declaram additionalProperties: false."""
     if isinstance(node, dict):
-        is_discriminated_payload = path == "$.properties.payload"
-        if (
-            node.get("type") == "object"
-            and not is_discriminated_payload
-            and node.get("additionalProperties") is not False
-        ):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
             violations.append(
                 Violation(
-                    "QNB_I07_UNCLOSED_OBJECT",
+                    "QNB_SCHEMA_UNCLOSED_OBJECT",
                     f"{path}: objeto estrutural sem additionalProperties: false",
                 )
             )
@@ -310,7 +320,7 @@ def build_l1_validator(
         Draft202012Validator.check_schema(evidence_schema)
     except SchemaError as exc:
         raise AacaQnbVerifierError(
-            "QNB_I07_INVALID_SCHEMA",
+            "QNB_INVALID_SCHEMA",
             f"AACA-QNB-EVIDENCE-001 inválido em Draft 2020-12: {exc.message}",
         ) from exc
 
@@ -318,7 +328,7 @@ def build_l1_validator(
         Draft202012Validator.check_schema(provenance_schema)
     except SchemaError as exc:
         raise AacaQnbVerifierError(
-            "QNB_I03_INVALID_PROVENANCE_SCHEMA",
+            "QNB_INVALID_PROVENANCE_SCHEMA",
             f"AOS-PROVENANCE-001 inválido em Draft 2020-12: {exc.message}",
         ) from exc
 
@@ -345,7 +355,7 @@ def validate_evidence_schema(
     if evidence_schema.get("$schema") != JSON_SCHEMA_DRAFT_2020_12:
         violations.append(
             Violation(
-                "QNB_I07_INVALID_DRAFT",
+                "QNB_INVALID_DRAFT",
                 f"$schema esperado {JSON_SCHEMA_DRAFT_2020_12!r}, "
                 f"obtido {evidence_schema.get('$schema')!r}",
             )
@@ -353,7 +363,7 @@ def validate_evidence_schema(
     if evidence_schema.get("$id") != EXPECTED_EVIDENCE_SCHEMA_ID:
         violations.append(
             Violation(
-                "QNB_I07_INVALID_SCHEMA_ID",
+                "QNB_INVALID_SCHEMA_ID",
                 f"$id esperado {EXPECTED_EVIDENCE_SCHEMA_ID!r}, "
                 f"obtido {evidence_schema.get('$id')!r}",
             )
@@ -361,7 +371,7 @@ def validate_evidence_schema(
     if provenance_schema.get("$id") != EXPECTED_PROVENANCE_SCHEMA_ID:
         violations.append(
             Violation(
-                "QNB_I03_PROVENANCE_ID_MISMATCH",
+                "QNB_PROVENANCE_ID_MISMATCH",
                 f"AOS-PROVENANCE-001 $id esperado {EXPECTED_PROVENANCE_SCHEMA_ID!r}, "
                 f"obtido {provenance_schema.get('$id')!r}",
             )
@@ -379,15 +389,8 @@ def validate_evidence_schema(
     if contract.get("contract_id") != CONTRACT_ID:
         violations.append(
             Violation(
-                "QNB_I07_CONTRACT_ID_MISMATCH",
+                "QNB_CONTRACT_ID_MISMATCH",
                 f"x-arkhe-contract.contract_id esperado {CONTRACT_ID!r}",
-            )
-        )
-    if contract.get("epistemic_status") != "SPECIFIED":
-        violations.append(
-            Violation(
-                "QNB_I08_EPISTEMIC_STATUS_DRIFT",
-                "x-arkhe-contract.epistemic_status deve permanecer 'SPECIFIED'",
             )
         )
 
@@ -401,84 +404,30 @@ def validate_evidence_schema(
             )
         )
 
-    actual_locks = contract.get("epistemic_locks")
-    if actual_locks != EXPECTED_EPISTEMIC_LOCKS:
+    if contract.get("axes") != EXPECTED_AXES:
         violations.append(
             Violation(
-                "QNB_I08_EPISTEMIC_LOCKS_MISMATCH",
-                f"epistemic_locks divergente: esperado {EXPECTED_EPISTEMIC_LOCKS}, "
-                f"obtido {actual_locks!r}",
+                "QNB_AXES_MISMATCH",
+                f"x-arkhe-contract.axes divergente: esperado {EXPECTED_AXES}, "
+                f"obtido {contract.get('axes')!r}",
             )
         )
 
-    props = evidence_schema.get("properties", {})
-    actual_tiers = tuple(props.get("evidence_tier", {}).get("enum", []))
-    if actual_tiers != EXPECTED_EVIDENCE_TIERS:
-        violations.append(
-            Violation(
-                "QNB_I01_TIERS_MISMATCH",
-                f"evidence_tier.enum divergente: esperado {EXPECTED_EVIDENCE_TIERS}, "
-                f"obtido {actual_tiers}",
+    for lock_key, expected_val in EXPECTED_EPISTEMIC_LOCKS.items():
+        if contract.get(lock_key) != expected_val:
+            violations.append(
+                Violation(
+                    "QNB_I08_EPISTEMIC_LOCK_DRIFT",
+                    f"x-arkhe-contract.{lock_key} esperado {expected_val!r}, "
+                    f"obtido {contract.get(lock_key)!r}",
+                )
             )
-        )
 
-    actual_types = tuple(props.get("evidence_record_type", {}).get("enum", []))
-    if actual_types != EXPECTED_RECORD_TYPES:
+    if contract.get("boundary_non_duplication") != EXPECTED_BOUNDARY_NON_DUPLICATION:
         violations.append(
             Violation(
-                "QNB_I02_RECORD_TYPES_MISMATCH",
-                f"evidence_record_type.enum divergente: esperado {EXPECTED_RECORD_TYPES}, "
-                f"obtido {actual_types}",
-            )
-        )
-
-    provenance_ref = props.get("provenance", {}).get("$ref")
-    if provenance_ref != EXPECTED_PROVENANCE_SCHEMA_ID:
-        violations.append(
-            Violation(
-                "QNB_I03_PROVENANCE_REF_MISSING",
-                f"properties.provenance.$ref deve apontar para {EXPECTED_PROVENANCE_SCHEMA_ID!r}, "
-                f"obtido {provenance_ref!r}",
-            )
-        )
-
-    if props.get("self_verification_allowed", {}).get("const") is not False:
-        violations.append(
-            Violation(
-                "QNB_I04_SELF_VERIFICATION_NOT_LOCKED",
-                "properties.self_verification_allowed.const deve ser false",
-            )
-        )
-    if props.get("authority_eligible", {}).get("const") is not False:
-        violations.append(
-            Violation(
-                "QNB_I05_AUTHORITY_NOT_LOCKED",
-                "properties.authority_eligible.const deve ser false",
-            )
-        )
-    if props.get("clinical_or_human_intervention_authorized", {}).get("const") is not False:
-        violations.append(
-            Violation(
-                "QNB_I05_CLINICAL_NOT_LOCKED",
-                "properties.clinical_or_human_intervention_authorized.const deve ser false",
-            )
-        )
-    if props.get("suppress_negative_results", {}).get("const") is not False:
-        violations.append(
-            Violation(
-                "QNB_I06_NEGATIVE_SUPPRESSION_NOT_LOCKED",
-                "properties.suppress_negative_results.const deve ser false",
-            )
-        )
-
-    defs = evidence_schema.get("$defs", {})
-    attestation_req = tuple(defs.get("QnbInvariantsAttestation", {}).get("required", []))
-    if attestation_req != EXPECTED_ATTESTATION_KEYS:
-        violations.append(
-            Violation(
-                "QNB_ATTESTATION_KEYS_MISMATCH",
-                f"QnbInvariantsAttestation.required divergente: esperado "
-                f"{EXPECTED_ATTESTATION_KEYS}, obtido {attestation_req}",
+                "QNB_BOUNDARY_NON_DUPLICATION_DRIFT",
+                "x-arkhe-contract.boundary_non_duplication divergente das fronteiras canônicas",
             )
         )
 
@@ -492,8 +441,52 @@ def validate_evidence_schema(
     if immutable_refs != expected_refs:
         violations.append(
             Violation(
-                "QNB_I03_IMMUTABLE_REFS_MISMATCH",
+                "QNB_IMMUTABLE_REFS_MISMATCH",
                 f"x-arkhe-contract.immutable_contract_refs divergente: esperado {expected_refs}",
+            )
+        )
+
+    props = evidence_schema.get("properties", {})
+    if tuple(props.get("phenomenon_status", {}).get("enum", [])) != EXPECTED_PHENOMENON_STATUSES:
+        violations.append(
+            Violation(
+                "QNB_I01_PHENOMENON_ENUM_MISMATCH",
+                "properties.phenomenon_status.enum divergente do contrato fechado",
+            )
+        )
+    if tuple(props.get("mechanism_status", {}).get("enum", [])) != EXPECTED_MECHANISM_STATUSES:
+        violations.append(
+            Violation(
+                "QNB_I01_MECHANISM_ENUM_MISMATCH",
+                "properties.mechanism_status.enum divergente do contrato fechado",
+            )
+        )
+    if (
+        tuple(props.get("cognitive_function_status", {}).get("enum", []))
+        != EXPECTED_COGNITIVE_FUNCTION_STATUSES
+    ):
+        violations.append(
+            Violation(
+                "QNB_I02_COGNITIVE_ENUM_MISMATCH",
+                "properties.cognitive_function_status.enum divergente do contrato fechado",
+            )
+        )
+
+    provenance_ref = props.get("provenance", {}).get("$ref")
+    if provenance_ref != EXPECTED_PROVENANCE_SCHEMA_ID:
+        violations.append(
+            Violation(
+                "QNB_PROVENANCE_REF_MISSING",
+                f"properties.provenance.$ref deve apontar para {EXPECTED_PROVENANCE_SCHEMA_ID!r}, "
+                f"obtido {provenance_ref!r}",
+            )
+        )
+
+    if props.get("authority_eligible", {}).get("const") is not False:
+        violations.append(
+            Violation(
+                "QNB_I08_AUTHORITY_NOT_LOCKED",
+                "properties.authority_eligible.const deve ser false",
             )
         )
 
@@ -513,30 +506,20 @@ def validate_record_2_layers(
         loc = ".".join(str(part) for part in err.path) or "$"
         violations.append(Violation("L1_SCHEMA_VIOLATION", f"{loc}: {err.message}"))
 
-    # Camada 2: Validação semântica e cross-field (fail-closed)
-    producer_id = record.get("producer_identity_ref")
-    verifier_id = record.get("verifier_identity_ref")
-    if (
-        isinstance(producer_id, str)
-        and isinstance(verifier_id, str)
-        and producer_id.strip() == verifier_id.strip()
-    ):
-        violations.append(
-            Violation(
-                "QNB_I04_SELF_VERIFICATION_DETECTED",
-                "verifier_identity_ref não pode ser igual a producer_identity_ref",
-            )
-        )
-
+    # Camada 2: Validação semântica e cross-field (defesa em profundidade fail-closed)
     provenance = record.get("provenance")
     if isinstance(provenance, dict):
         if provenance.get("schema_version") == "aos.ucf.provenance.v0.1":
             exec_id = provenance.get("executor_identity_ref")
             indep_id = provenance.get("independent_verifier_identity_ref")
-            if isinstance(exec_id, str) and isinstance(indep_id, str) and exec_id == indep_id:
+            if (
+                isinstance(exec_id, str)
+                and isinstance(indep_id, str)
+                and exec_id.strip() == indep_id.strip()
+            ):
                 violations.append(
                     Violation(
-                        "QNB_I04_PROVENANCE_SELF_VERIFICATION",
+                        "QNB_PROVENANCE_SELF_VERIFICATION",
                         "provenance.independent_verifier_identity_ref deve diferir de "
                         "provenance.executor_identity_ref",
                     )
@@ -545,7 +528,7 @@ def validate_record_2_layers(
             if not is_valid_strict_rfc3339_utc(prov_ts):
                 violations.append(
                     Violation(
-                        "QNB_I07_INVALID_PROVENANCE_TIMESTAMP",
+                        "QNB_INVALID_PROVENANCE_TIMESTAMP",
                         f"provenance.recorded_at_utc inválido: {prov_ts!r}",
                     )
                 )
@@ -554,59 +537,17 @@ def validate_record_2_layers(
             if not is_valid_strict_rfc3339_utc(eval_ts):
                 violations.append(
                     Violation(
-                        "QNB_I07_INVALID_PROVENANCE_TIMESTAMP",
+                        "QNB_INVALID_PROVENANCE_TIMESTAMP",
                         f"provenance.evaluated_at_utc inválido: {eval_ts!r}",
                     )
                 )
 
-    entry_digest = record.get("entry_digest")
-    if isinstance(entry_digest, str) and entry_digest in DEGENERATE_DIGESTS:
+    artifact_digest = record.get("artifact_digest")
+    if isinstance(artifact_digest, str) and artifact_digest in DEGENERATE_DIGESTS:
         violations.append(
             Violation(
-                "QNB_I07_DEGENERATE_ENTRY_DIGEST",
-                f"entry_digest degenerado proibido: {entry_digest}",
-            )
-        )
-
-    prev_digest = record.get("previous_entry_digest")
-    seq_num = record.get("sequence_number")
-    if (
-        isinstance(prev_digest, str)
-        and isinstance(seq_num, int)
-        and not isinstance(seq_num, bool)
-        and seq_num > 0
-        and prev_digest in DEGENERATE_DIGESTS
-    ):
-        violations.append(
-            Violation(
-                "QNB_I07_DEGENERATE_PREVIOUS_DIGEST",
-                "previous_entry_digest degenerado só é permitido na entrada gênese "
-                "(sequence_number == 0)",
-            )
-        )
-    if (
-        isinstance(prev_digest, str)
-        and isinstance(seq_num, int)
-        and not isinstance(seq_num, bool)
-        and seq_num == 0
-        and prev_digest not in GENESIS_DIGESTS
-    ):
-        violations.append(
-            Violation(
-                "QNB_I07_INVALID_GENESIS_PREVIOUS_DIGEST",
-                "entrada gênese (sequence_number == 0) deve usar previous_entry_digest zero",
-            )
-        )
-
-    if (
-        isinstance(entry_digest, str)
-        and isinstance(prev_digest, str)
-        and entry_digest == prev_digest
-    ):
-        violations.append(
-            Violation(
-                "QNB_I07_SELF_REFERENTIAL_DIGEST",
-                "entry_digest não pode ser igual a previous_entry_digest",
+                "QNB_DEGENERATE_ARTIFACT_DIGEST",
+                f"artifact_digest degenerado proibido: {artifact_digest}",
             )
         )
 
@@ -614,48 +555,26 @@ def validate_record_2_layers(
     if not is_valid_strict_rfc3339_utc(recorded_at):
         violations.append(
             Violation(
-                "QNB_I07_INVALID_RECORDED_AT_UTC",
+                "QNB_INVALID_RECORDED_AT_UTC",
                 f"recorded_at_utc não é um timestamp UTC RFC 3339 válido: {recorded_at!r}",
             )
         )
 
-    payload = record.get("payload")
-    if isinstance(payload, dict):
-        ui = payload.get("uncertainty_interval")
-        if isinstance(ui, dict):
-            lb = ui.get("lower_bound")
-            ub = ui.get("upper_bound")
-            if (
-                isinstance(lb, (int, float))
-                and not isinstance(lb, bool)
-                and isinstance(ub, (int, float))
-                and not isinstance(ub, bool)
-                and lb > ub
-            ):
-                violations.append(
-                    Violation(
-                        "QNB_I06_INVERTED_UNCERTAINTY_INTERVAL",
-                        f"uncertainty_interval invertido: lower_bound ({lb}) > upper_bound ({ub})",
-                    )
-                )
-
-        raw_digest = payload.get("raw_data_digest")
-        if isinstance(raw_digest, str) and raw_digest in DEGENERATE_DIGESTS:
-            violations.append(
-                Violation(
-                    "QNB_I07_DEGENERATE_RAW_DATA_DIGEST",
-                    f"payload.raw_data_digest degenerado proibido: {raw_digest}",
-                )
+    exp_ctx = record.get("experimental_context")
+    target_ctx = record.get("target_claim_context")
+    if (
+        isinstance(exp_ctx, str)
+        and isinstance(target_ctx, str)
+        and exp_ctx in CONTEXT_ORDER
+        and target_ctx in CONTEXT_ORDER
+        and CONTEXT_ORDER[target_ctx] > CONTEXT_ORDER[exp_ctx]
+    ):
+        violations.append(
+            Violation(
+                "QNB_I05_CONTEXT_EXTRAPOLATION_FORBIDDEN",
+                f"extrapolação proibida de {exp_ctx} para {target_ctx}",
             )
-
-        val_id = payload.get("validator_identity_ref")
-        if isinstance(val_id, str) and isinstance(producer_id, str) and val_id == producer_id:
-            violations.append(
-                Violation(
-                    "QNB_I04_VALIDATOR_EQUALS_PRODUCER",
-                    "payload.validator_identity_ref não pode coincidir com producer_identity_ref",
-                )
-            )
+        )
 
     return violations
 
@@ -670,13 +589,13 @@ def valid_provenance_v01() -> dict[str, Any]:
         "previous_record_digest": "sha256:" + "0" * 64,
         "current_record_digest": "sha256:" + "1" * 64,
         "external_checkpoint_digest": "sha256:" + "2" * 64,
-        "executor_identity_ref": "aaca-qnb-executor-01",
-        "independent_verifier_identity_ref": "aaca-qnb-verifier-02",
+        "executor_identity_ref": "aaca-qnb-curador-01",
+        "independent_verifier_identity_ref": "aaca-qnb-auditor-independente-02",
         "self_verification_allowed": False,
         "fail_closed_on_fork_or_wal_corruption": True,
         "wal_tail_truncation_audit_required": True,
         "risk_tier": "R2",
-        "recorded_at_utc": "2026-12-31T12:00:00Z",
+        "recorded_at_utc": "2027-01-02T10:00:00Z",
         "immutable_contract_refs": {
             "auth_contract_id": EXPECTED_AUTH_SCHEMA_ID,
             "effect_contract_id": EXPECTED_EFFECT_SCHEMA_ID,
@@ -696,11 +615,11 @@ def valid_provenance_v04() -> dict[str, Any]:
         "trust": "TRUSTED_ANCHOR",
         "scope_of_assertion": {
             "asserted_claims": ["DIGEST_INTACT", "SIGNATURE_VERIFIED_BY_TRUSTED_ANCHOR"],
-            "excluded_claims": ["CLINICAL_EFFICACY_NOT_ASSERTED"],
+            "excluded_claims": ["COGNITIVE_FUNCTION_NOT_IMPLIED_BY_PROVENANCE"],
             "trust_anchor_ref": "arkhe-qnb-root-anchor-v1",
             "integrity_implies_trust": False,
         },
-        "evaluated_at_utc": "2026-12-31T12:05:00Z",
+        "evaluated_at_utc": "2027-01-02T10:05:00Z",
         "immutable_contract_refs": {
             "auth_contract_id": EXPECTED_AUTH_SCHEMA_ID,
             "effect_contract_id": EXPECTED_EFFECT_SCHEMA_ID,
@@ -711,53 +630,56 @@ def valid_provenance_v04() -> dict[str, Any]:
 
 def build_base_record(
     *,
-    evidence_tier: str,
-    evidence_record_type: str,
-    epistemic_status: str,
-    protocol_homologation_status: str,
-    experimental_measurement_performed: bool,
-    payload: dict[str, Any],
+    evidence_id: str,
+    phenomenon_status: str,
+    mechanism_status: str,
+    cognitive_function_status: str,
+    experimental_context: str,
+    target_claim_context: str,
+    observable_signature: str,
+    classical_null_model_compared: bool,
+    selective_perturbation_performed: bool,
+    independent_labs_count: int,
+    summary: str,
     provenance: dict[str, Any] | None = None,
-    sequence_number: int = 1,
-    previous_entry_digest: str | None = None,
-    negative_closure_state: str = "NONE",
 ) -> dict[str, Any]:
     """Constrói um registro AACA-QNB-EVIDENCE-001 válido para testes determinísticos."""
-    prev_digest = (
-        previous_entry_digest
-        if previous_entry_digest is not None
-        else ("sha256:" + ("0" * 64 if sequence_number == 0 else "a" * 64))
-    )
     return {
         "schema_version": RECORD_SCHEMA_VERSION,
         "contract_id": CONTRACT_ID,
-        "ledger_id": "aaca-qnb-ledger-main",
-        "entry_id": f"qnb-{evidence_record_type.lower()}-001",
-        "sequence_number": sequence_number,
-        "previous_entry_digest": prev_digest,
-        "entry_digest": "sha256:" + "c" * 64,
-        "evidence_tier": evidence_tier,
-        "evidence_record_type": evidence_record_type,
-        "epistemic_status": epistemic_status,
-        "protocol_homologation_status": protocol_homologation_status,
-        "experimental_measurement_performed": experimental_measurement_performed,
-        "no_silent_promotion": True,
+        "evidence_id": evidence_id,
+        "phenomenon_status": phenomenon_status,
+        "mechanism_status": mechanism_status,
+        "cognitive_function_status": cognitive_function_status,
+        "experimental_context": experimental_context,
+        "target_claim_context": target_claim_context,
+        "observable_signature": observable_signature,
+        "classical_null_model_compared": classical_null_model_compared,
+        "selective_perturbation_performed": selective_perturbation_performed,
+        "independent_labs_count": independent_labs_count,
         "authority_eligible": False,
-        "action_gate_required": True,
-        "clinical_or_human_intervention_authorized": False,
-        "producer_identity_ref": "aaca-qnb-producer-01",
-        "verifier_identity_ref": "aaca-qnb-independent-verifier-02",
-        "self_verification_allowed": False,
-        "uncertainty_quantified": True,
-        "approximations_declared": True,
-        "suppress_negative_results": False,
-        "negative_closure_state": negative_closure_state,
-        "summary": "Registro científico AACA-QNB sob disciplina epistêmica fail-closed.",
+        "epistemic_locks": {
+            "domain_state": "PROPOSED",
+            "specification": "NOT_FROZEN",
+            "cognitive_function_baseline": "NOT_DEMONSTRATED",
+            "agi_necessity": "NOT_ESTABLISHED",
+            "asi_relevance": "NOT_ESTABLISHED",
+            "implementation": "NOT_APPLICABLE",
+            "architecture_freeze": "NOT_AUTHORIZED",
+            "automatic_axis_promotion_allowed": False,
+        },
+        "artifact_digest": "sha256:" + "a" * 64,
+        "summary": summary,
+        "boundary_non_duplication": {
+            "arkhe_qgen_loop_id": "5AbRU8ztsm4",
+            "replaces_arkhe_qgen": False,
+            "arkhe_biomedical_ai_loop_id": "KznDTqcAhNc",
+            "replaces_arkhe_biomedical_ai": False,
+            "arkhe_exp_qnp_loop_id": "DSqVlhPf-uU",
+            "replaces_arkhe_exp_qnp": False,
+        },
         "provenance": provenance if provenance is not None else valid_provenance_v01(),
-        "payload": payload,
-        "invariants_attestation": {key: True for key in EXPECTED_ATTESTATION_KEYS},
-        "epistemic_locks": dict(EXPECTED_EPISTEMIC_LOCKS),
-        "recorded_at_utc": "2026-12-31T12:15:00Z",
+        "recorded_at_utc": "2027-01-02T10:15:00Z",
         "immutable_contract_refs": {
             "provenance_contract_id": EXPECTED_PROVENANCE_SCHEMA_ID,
             "auth_contract_id": EXPECTED_AUTH_SCHEMA_ID,
@@ -767,115 +689,83 @@ def build_base_record(
     }
 
 
-def sample_ai_hypothesis_record() -> dict[str, Any]:
+def sample_single_lab_in_vitro_record() -> dict[str, Any]:
     return build_base_record(
-        evidence_tier="THEORETICAL_MODEL",
-        evidence_record_type="AI_HYPOTHESIS",
-        epistemic_status="HYPOTHESIS_UNVALIDATED",
-        protocol_homologation_status="NOT_HOMOLOGATED",
-        experimental_measurement_performed=False,
-        sequence_number=0,
-        payload={
-            "model_id": "aaca-qnb-hypothesis-gen",
-            "model_version": "0.1.0",
-            "hypothesis_statement": (
-                "Acoplamento de spin radical-pair candidato sob temperatura fisiológica."
-            ),
-            "confidence_score": 0.42,
-            "uncertainty_interval": {
-                "lower_bound": 0.25,
-                "upper_bound": 0.58,
-                "confidence_level": 0.95,
-            },
-            "reproducibility_seed": 1337,
-            "requires_independent_experiment": True,
-            "promoted_to_experimental_evidence": False,
-        },
-    )
-
-
-def sample_simulation_result_record() -> dict[str, Any]:
-    return build_base_record(
-        evidence_tier="NUMERICAL_SIMULATION",
-        evidence_record_type="SIMULATION_RESULT",
-        epistemic_status="SIMULATION_ONLY",
-        protocol_homologation_status="NOT_HOMOLOGATED",
-        experimental_measurement_performed=False,
-        provenance=valid_provenance_v04(),
-        negative_closure_state="DECOHERENCE_DOMINATED",
-        payload={
-            "simulator_id": "qnb-open-quantum-lindblad",
-            "simulator_version": "0.2.1",
-            "model_assumptions": [
-                "Aproximação de banho Markoviano de Lindblad",
-                "Temperatura isotérmica de 310 K sem ruído eletromagnético externo",
-            ],
-            "temperature_kelvin": 310.0,
-            "decoherence_time_ns": 1.25,
-            "reproducibility_seed": 2026,
-            "uncertainty_interval": {
-                "lower_bound": 0.10,
-                "upper_bound": 0.30,
-                "confidence_level": 0.95,
-            },
-            "requires_independent_experiment": True,
-            "promoted_to_experimental_evidence": False,
-        },
-    )
-
-
-def sample_experimental_measurement_record() -> dict[str, Any]:
-    return build_base_record(
-        evidence_tier="IN_VITRO_BENCH",
-        evidence_record_type="EXPERIMENTAL_MEASUREMENT",
-        epistemic_status="EXPERIMENTALLY_OBSERVED",
-        protocol_homologation_status="BENCH_PRELIMINARY",
-        experimental_measurement_performed=True,
-        provenance=valid_provenance_v04(),
-        payload={
-            "protocol_id": "qnb-invitro-epr-2026-01",
-            "assay_modality": "in-vitro-spectroscopy-non-human",
-            "facility_id": "ext-metrology-lab-04",
-            "raw_data_digest": "sha256:" + "d" * 64,
-            "sample_size": 24,
-            "replicate_count": 3,
-            "classical_control_included": True,
-            "uncertainty_interval": {
-                "lower_bound": 0.55,
-                "upper_bound": 0.72,
-                "confidence_level": 0.95,
-            },
-            "measurements_summary": "Medição in vitro com controle clássico pareado em 3 réplicas.",
-            "independent_of_ai_generator": True,
-        },
-    )
-
-
-def sample_validation_report_record() -> dict[str, Any]:
-    return build_base_record(
-        evidence_tier="IN_VITRO_BENCH",
-        evidence_record_type="INDEPENDENT_VALIDATION_REPORT",
-        epistemic_status="INDEPENDENTLY_VALIDATED",
-        protocol_homologation_status="INDEPENDENTLY_REPRODUCED",
-        experimental_measurement_performed=True,
+        evidence_id="aaca-qnb-single-lab-invitro-001",
+        phenomenon_status="SINGLE_LAB_OBSERVED",
+        mechanism_status="AMBIGUOUS_CLASSICAL_OR_QUANTUM",
+        cognitive_function_status="NOT_DEMONSTRATED",
+        experimental_context="IN_VITRO",
+        target_claim_context="IN_VITRO",
+        observable_signature="resonance_or_oscillation",
+        classical_null_model_compared=True,
+        selective_perturbation_performed=False,
+        independent_labs_count=1,
+        summary=(
+            "Oscilação observada em preparação in vitro por laboratório único sem "
+            "extrapolação in vivo."
+        ),
         provenance=valid_provenance_v01(),
-        payload={
-            "target_entry_ids": [
-                "qnb-ai_hypothesis-001",
-                "qnb-experimental_measurement-001",
-            ],
-            "validator_identity_ref": "aaca-qnb-audit-panel-09",
-            "verdict": "PARTIALLY_CONFIRMED",
-            "self_validation_allowed": False,
-            "calibration_metrics": {
-                "ece": 0.05,
-                "brier_score": 0.14,
-                "abstention_rate": 0.22,
-            },
-            "findings_summary": (
-                "Reprodução independente confirmou limites de bancada sem evidência clínica."
-            ),
-        },
+    )
+
+
+def sample_replicated_classical_sufficient_record() -> dict[str, Any]:
+    return build_base_record(
+        evidence_id="aaca-qnb-replicated-classical-002",
+        phenomenon_status="REPLICATED",
+        mechanism_status="CLASSICAL_SUFFICIENT",
+        cognitive_function_status="NOT_DEMONSTRATED",
+        experimental_context="IN_VITRO",
+        target_claim_context="IN_VITRO",
+        observable_signature="resonance_or_oscillation",
+        classical_null_model_compared=True,
+        selective_perturbation_performed=False,
+        independent_labs_count=3,
+        summary=(
+            "Fenômeno replicado em 3 laboratórios independentes, explicado integralmente "
+            "por modelo clássico."
+        ),
+        provenance=valid_provenance_v04(),
+    )
+
+
+def sample_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
+    return build_base_record(
+        evidence_id="aaca-qnb-replicated-quantum-mech-003",
+        phenomenon_status="REPLICATED",
+        mechanism_status="QUANTUM_MECHANISM_SUPPORTED",
+        cognitive_function_status="NOT_DEMONSTRATED",
+        experimental_context="IN_VITRO",
+        target_claim_context="IN_VITRO",
+        observable_signature="isotope_substitution_shift",
+        classical_null_model_compared=True,
+        selective_perturbation_performed=False,
+        independent_labs_count=2,
+        summary=(
+            "Deslocamento isotópico replicado em 2 laboratórios com modelo nulo clássico "
+            "comparado; função cognitiva não demonstrada."
+        ),
+        provenance=valid_provenance_v04(),
+    )
+
+
+def sample_replicated_in_vivo_causal_contribution_record() -> dict[str, Any]:
+    return build_base_record(
+        evidence_id="aaca-qnb-replicated-invivo-causal-004",
+        phenomenon_status="REPLICATED",
+        mechanism_status="QUANTUM_ENTANGLEMENT_SUPPORTED",
+        cognitive_function_status="CAUSAL_CONTRIBUTION_SUPPORTED",
+        experimental_context="IN_VIVO_ANIMAL",
+        target_claim_context="IN_VIVO_ANIMAL",
+        observable_signature="bell_or_entanglement_witness",
+        classical_null_model_compared=True,
+        selective_perturbation_performed=True,
+        independent_labs_count=2,
+        summary=(
+            "Testemunho de emaranhamento replicado in vivo em 2 laboratórios independentes "
+            "com modelo nulo clássico e perturbação seletiva controlada."
+        ),
+        provenance=valid_provenance_v01(),
     )
 
 
@@ -887,10 +777,16 @@ def run_self_test(
     """Executa bateria determinística em memória de casos positivos e negativos (QNB-I01..I08)."""
     violations: list[Violation] = []
     positive_cases: tuple[tuple[str, dict[str, Any]], ...] = (
-        ("pos_ai_hypothesis_v01", sample_ai_hypothesis_record()),
-        ("pos_simulation_result_v04", sample_simulation_result_record()),
-        ("pos_experimental_measurement_v04", sample_experimental_measurement_record()),
-        ("pos_validation_report_v01", sample_validation_report_record()),
+        ("pos_single_lab_invitro_v01", sample_single_lab_in_vitro_record()),
+        ("pos_replicated_classical_v04", sample_replicated_classical_sufficient_record()),
+        (
+            "pos_replicated_quantum_mech_v04",
+            sample_replicated_quantum_mechanism_no_cognition_record(),
+        ),
+        (
+            "pos_replicated_invivo_causal_v01",
+            sample_replicated_in_vivo_causal_contribution_record(),
+        ),
     )
 
     for label, rec in positive_cases:
@@ -907,93 +803,101 @@ def run_self_test(
         tuple[str, Callable[[], dict[str, Any]], Callable[[dict[str, Any]], None]], ...
     ] = (
         (
-            "neg_qnb_i01_non_empirical_claims_measurement",
-            sample_ai_hypothesis_record,
-            lambda r: r.__setitem__("experimental_measurement_performed", True),
+            "neg_qnb_i01_quantum_supported_without_replication",
+            sample_single_lab_in_vitro_record,
+            lambda r: r.__setitem__("mechanism_status", "QUANTUM_MECHANISM_SUPPORTED"),
         ),
         (
-            "neg_qnb_i01_simulation_claims_homologated",
-            sample_simulation_result_record,
-            lambda r: r.__setitem__("protocol_homologation_status", "HOMOLOGATED"),
-        ),
-        (
-            "neg_qnb_i02_ai_promoted_to_experimental",
-            sample_ai_hypothesis_record,
-            lambda r: r["payload"].__setitem__("promoted_to_experimental_evidence", True),
-        ),
-        (
-            "neg_qnb_i02_simulation_wrong_status",
-            sample_simulation_result_record,
-            lambda r: r.__setitem__("epistemic_status", "EXPERIMENTALLY_OBSERVED"),
-        ),
-        (
-            "neg_qnb_i03_provenance_integrity_implies_trust",
-            sample_experimental_measurement_record,
-            lambda r: r["provenance"]["scope_of_assertion"].__setitem__(
-                "integrity_implies_trust", True
+            "neg_qnb_i02_causal_cognition_without_quantum_mechanism",
+            sample_replicated_classical_sufficient_record,
+            lambda r: r.update(
+                {
+                    "cognitive_function_status": "CAUSAL_CONTRIBUTION_SUPPORTED",
+                    "experimental_context": "IN_VIVO_ANIMAL",
+                    "target_claim_context": "IN_VIVO_ANIMAL",
+                    "selective_perturbation_performed": True,
+                }
             ),
         ),
         (
-            "neg_qnb_i04_self_verification_equal_ids",
-            sample_experimental_measurement_record,
-            lambda r: r.__setitem__("verifier_identity_ref", r["producer_identity_ref"]),
+            "neg_qnb_i03_quantum_claim_without_classical_null",
+            sample_replicated_quantum_mechanism_no_cognition_record,
+            lambda r: r.__setitem__("classical_null_model_compared", False),
         ),
         (
-            "neg_qnb_i04_provenance_self_verification",
-            sample_validation_report_record,
+            "neg_qnb_i04_resonance_claims_entanglement",
+            sample_replicated_quantum_mechanism_no_cognition_record,
+            lambda r: r.update(
+                {
+                    "observable_signature": "resonance_or_oscillation",
+                    "mechanism_status": "QUANTUM_ENTANGLEMENT_SUPPORTED",
+                }
+            ),
+        ),
+        (
+            "neg_qnb_i05_invitro_extrapolated_to_invivo",
+            sample_single_lab_in_vitro_record,
+            lambda r: r.__setitem__("target_claim_context", "IN_VIVO_HUMAN"),
+        ),
+        (
+            "neg_qnb_i06_causal_cognition_without_selective_perturbation",
+            sample_replicated_in_vivo_causal_contribution_record,
+            lambda r: r.__setitem__("selective_perturbation_performed", False),
+        ),
+        (
+            "neg_qnb_i07_replicated_with_one_lab",
+            sample_replicated_classical_sufficient_record,
+            lambda r: r.__setitem__("independent_labs_count", 1),
+        ),
+        (
+            "neg_qnb_i07_single_lab_with_two_labs",
+            sample_single_lab_in_vitro_record,
+            lambda r: r.__setitem__("independent_labs_count", 2),
+        ),
+        (
+            "neg_qnb_i08_authority_eligible_true",
+            sample_replicated_classical_sufficient_record,
+            lambda r: r.__setitem__("authority_eligible", True),
+        ),
+        (
+            "neg_qnb_i08_architecture_freeze_authorized",
+            sample_replicated_classical_sufficient_record,
+            lambda r: r["epistemic_locks"].__setitem__("architecture_freeze", "AUTHORIZED"),
+        ),
+        (
+            "neg_boundary_replaces_arkhe_qgen",
+            sample_single_lab_in_vitro_record,
+            lambda r: r["boundary_non_duplication"].__setitem__("replaces_arkhe_qgen", True),
+        ),
+        (
+            "neg_provenance_self_verification_equal_ids",
+            sample_single_lab_in_vitro_record,
             lambda r: r["provenance"].__setitem__(
                 "independent_verifier_identity_ref",
                 r["provenance"]["executor_identity_ref"],
             ),
         ),
         (
-            "neg_qnb_i05_authority_eligible_true",
-            sample_validation_report_record,
-            lambda r: r.__setitem__("authority_eligible", True),
-        ),
-        (
-            "neg_qnb_i05_clinical_authorized_true",
-            sample_experimental_measurement_record,
-            lambda r: r.__setitem__("clinical_or_human_intervention_authorized", True),
-        ),
-        (
-            "neg_qnb_i06_suppress_negative_results",
-            sample_simulation_result_record,
-            lambda r: r.__setitem__("suppress_negative_results", True),
-        ),
-        (
-            "neg_qnb_i06_inverted_uncertainty_interval",
-            sample_ai_hypothesis_record,
-            lambda r: r["payload"]["uncertainty_interval"].update(
-                {"lower_bound": 0.9, "upper_bound": 0.2}
+            "neg_provenance_v04_integrity_implies_trust",
+            sample_replicated_classical_sufficient_record,
+            lambda r: r["provenance"]["scope_of_assertion"].__setitem__(
+                "integrity_implies_trust", True
             ),
         ),
         (
-            "neg_qnb_i07_invalid_gregorian_date",
-            sample_ai_hypothesis_record,
-            lambda r: r.__setitem__("recorded_at_utc", "2026-02-30T12:00:00Z"),
+            "neg_degenerate_artifact_digest",
+            sample_replicated_classical_sufficient_record,
+            lambda r: r.__setitem__("artifact_digest", "sha256:" + "0" * 64),
         ),
         (
-            "neg_qnb_i07_degenerate_entry_digest",
-            sample_experimental_measurement_record,
-            lambda r: r.__setitem__("entry_digest", "sha256:" + "0" * 64),
+            "neg_invalid_gregorian_date",
+            sample_single_lab_in_vitro_record,
+            lambda r: r.__setitem__("recorded_at_utc", "2027-02-30T10:15:00Z"),
         ),
         (
-            "neg_qnb_i07_unknown_extra_property",
-            sample_validation_report_record,
+            "neg_unknown_extra_property",
+            sample_replicated_classical_sufficient_record,
             lambda r: r.__setitem__("tamper_field", "injected"),
-        ),
-        (
-            "neg_qnb_i08_epistemic_lock_unlocked",
-            sample_ai_hypothesis_record,
-            lambda r: r["epistemic_locks"].__setitem__("IMPLEMENTATION", "AUTHORIZED"),
-        ),
-        (
-            "neg_qnb_i08_attestation_false",
-            sample_ai_hypothesis_record,
-            lambda r: r["invariants_attestation"].__setitem__(
-                "qnb_i08_fail_closed_epistemic_locks", False
-            ),
         ),
     )
 
@@ -1009,7 +913,7 @@ def run_self_test(
                 )
             )
 
-    # Testes negativos do parser JSON estrito (F0.1 / QNB-I07)
+    # Testes negativos do parser JSON estrito
     parser_negative_cases: tuple[tuple[str, str], ...] = (
         ("json_duplicate_key", '{"a": 1, "a": 2}'),
         ("json_nan_constant", '{"score": NaN}'),
@@ -1029,14 +933,15 @@ def run_self_test(
                 )
             )
 
-    # Teste negativo de mutação de schema (remoção de $ref para AOS-PROVENANCE-001)
-    tampered_schema = copy.deepcopy(evidence_schema)
-    tampered_schema["properties"]["provenance"] = {
+    # Testes negativos de mutação de schema (remoção de $ref e adulteração de trava QNB-I08)
+    schema_mutation_count = 0
+    tampered_ref_schema = copy.deepcopy(evidence_schema)
+    tampered_ref_schema["properties"]["provenance"] = {
         "type": "object",
         "additionalProperties": False,
     }
-    tampered_violations = validate_evidence_schema(tampered_schema, provenance_schema)
-    if not tampered_violations:
+    schema_mutation_count += 1
+    if not validate_evidence_schema(tampered_ref_schema, provenance_schema):
         violations.append(
             Violation(
                 "SELF_TEST_SCHEMA_MUTATION_ACCEPTED",
@@ -1044,13 +949,29 @@ def run_self_test(
             )
         )
 
-    total_cases = len(positive_cases) + len(negative_cases) + len(parser_negative_cases) + 1
+    tampered_lock_schema = copy.deepcopy(evidence_schema)
+    tampered_lock_schema["x-arkhe-contract"]["ARCHITECTURE_FREEZE"] = "AUTHORIZED"
+    schema_mutation_count += 1
+    if not validate_evidence_schema(tampered_lock_schema, provenance_schema):
+        violations.append(
+            Violation(
+                "SELF_TEST_SCHEMA_LOCK_MUTATION_ACCEPTED",
+                "adulteração de x-arkhe-contract.ARCHITECTURE_FREEZE deveria falhar fechado",
+            )
+        )
+
+    total_cases = (
+        len(positive_cases)
+        + len(negative_cases)
+        + len(parser_negative_cases)
+        + schema_mutation_count
+    )
     summary = {
         "negative_cases": len(negative_cases),
         "parser_negative_cases": len(parser_negative_cases),
         "passed": len(violations) == 0,
         "positive_cases": len(positive_cases),
-        "schema_mutation_cases": 1,
+        "schema_mutation_cases": schema_mutation_count,
         "total_cases": total_cases,
         "violation_count": len(violations),
     }
@@ -1157,7 +1078,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             rec_violations = validate_record_2_layers(record_obj, validator)
             violations.extend(rec_violations)
             record_summary = {
-                "entry_id": record_obj.get("entry_id"),
+                "evidence_id": record_obj.get("evidence_id"),
                 "passed": len(rec_violations) == 0,
                 "path": record_path.as_posix(),
                 "sha256": record_sha,

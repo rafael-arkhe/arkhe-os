@@ -1,26 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aaca-qnb/v1/AACA-QNB-EVIDENCE-001.schema.json",
-  "title": "AACA-QNB-EVIDENCE-001 — Contrato Fechado de Evidências Científicas e Epistêmicas do Observatório AACA-QNB",
-  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para registros de evidência do observatório AACA-QNB no Arkhe-OS. Impõe os 8 invariantes QNB-I01..QNB-I08: separação epistêmica estrita em cinco níveis sem promoção silenciosa (QNB-I01), separação entre hipótese de IA, resultado de simulação, medição experimental e relatório independente de validação (QNB-I02), composição somente-leitura obrigatória por $ref imutável com AOS-PROVENANCE-001.schema.json (QNB-I03), proibição absoluta de autoverificação/autoaprovação (QNB-I04), inelegibilidade de autoridade e barreira ActionGate sem autonomia clínica ou intervenção humana (QNB-I05), quantificação obrigatória de incerteza/aproximações e não-supressão de resultados negativos (QNB-I06), fechamento estrutural Draft 2020-12 com higiene F0.1 e timestamps UTC RFC 3339 estritos (QNB-I07) e travas epistêmicas fail-closed com veredito determinístico INDETERMINATE em caso de violação (QNB-I08).",
+  "title": "AACA-QNB-EVIDENCE-001 — Contrato Fechado de Evidências de Neurobiologia Quântica (AACA-QNB, QNB-I01..I08)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para evidências do domínio proposto AACA-QNB (Neurobiologia Quântica) no Arkhe-OS. Impõe separação estrita em três eixos independentes (E1: phenomenon_status, E2: mechanism_status, E3: cognitive_function_status), travas condicionais fail-closed QNB-I01..QNB-I08 contra promoção automática entre eixos, exigência de modelo nulo clássico (QNB-I03), proibição de tratar ressonância/oscilação como prova de emaranhamento (QNB-I04), bloqueio de extrapolação in vitro -> in vivo (QNB-I05), exigência de perturbação seletiva para contribuição causal cognitiva (QNB-I06), replicação multi-laboratório independente >= 2 para REPLICATED (QNB-I07), travas epistêmicas explícitas (QNB-I08), authority_eligible: false, composição somente leitura por $ref com AOS-PROVENANCE-001.schema.json e fronteira de não-duplicação contra 5AbRU8ztsm4 (ARKHE-QGEN), KznDTqcAhNc (ARKHE-BIOMEDICAL-AI) e DSqVlhPf-uU (ARKHE-EXP-QNP).",
   "x-arkhe-contract": {
     "contract_id": "AACA-QNB-EVIDENCE-001",
     "version": "0.1.0",
-    "domain": "aaca-qnb",
-    "epistemic_status": "SPECIFIED",
-    "evidence_tiers": [
-      "LITERATURE_SYNTHESIS",
-      "THEORETICAL_MODEL",
-      "NUMERICAL_SIMULATION",
-      "IN_VITRO_BENCH",
-      "IN_VIVO_CONTROLLED"
-    ],
-    "evidence_record_types": [
-      "AI_HYPOTHESIS",
-      "SIMULATION_RESULT",
-      "EXPERIMENTAL_MEASUREMENT",
-      "INDEPENDENT_VALIDATION_REPORT"
-    ],
+    "domain": "aaca-quantum-neurobiology",
+    "DOMAIN_STATE": "PROPOSED",
+    "SPECIFICATION": "NOT_FROZEN",
+    "COGNITIVE_FUNCTION": "NOT_DEMONSTRATED",
+    "AGI_NECESSITY": "NOT_ESTABLISHED",
+    "ASI_RELEVANCE": "NOT_ESTABLISHED",
+    "IMPLEMENTATION": "NOT_APPLICABLE",
+    "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
+    "axes": {
+      "E1": "phenomenon_status",
+      "E2": "mechanism_status",
+      "E3": "cognitive_function_status"
+    },
     "invariants": [
       "QNB-I01",
       "QNB-I02",
@@ -31,15 +29,20 @@
       "QNB-I07",
       "QNB-I08"
     ],
-    "epistemic_locks": {
-      "IMPLEMENTATION": "NOT_AUTHORIZED",
-      "DEPLOYMENT": "NOT_AUTHORIZED",
-      "FREEZE": "NOT_AUTHORIZED",
-      "CLINICAL_APPLICATION": "NOT_AUTHORIZED",
-      "HUMAN_SUBJECT_DATA": "NOT_AUTHORIZED",
-      "FAIL_CLOSED_VERDICT": "INDETERMINATE"
+    "boundary_non_duplication": {
+      "arkhe_qgen": {
+        "loop_id": "5AbRU8ztsm4",
+        "replaces_loop": false
+      },
+      "arkhe_biomedical_ai": {
+        "loop_id": "KznDTqcAhNc",
+        "replaces_loop": false
+      },
+      "arkhe_exp_qnp": {
+        "loop_id": "DSqVlhPf-uU",
+        "replaces_loop": false
+      }
     },
-    "boundary_rule": "AACA-QNB-EVIDENCE-001 mantém fronteira fechada de observatório científico sob disciplina epistêmica AACA: hipóteses de IA e simulações numéricas nunca são promovidas silenciosamente a evidência experimental (QNB-I01/QNB-I02); toda entrada compõe em modo somente-leitura com AOS-PROVENANCE-001.schema.json (QNB-I03); autoverificação é proibida (QNB-I04); registros nunca conferem autoridade de execução ou autonomia clínica/humana (QNB-I05); incertezas, aproximações e resultados negativos são sempre declarados sem supressão (QNB-I06); fechamento Draft 2020-12 + RFC 3339 + F0.1 (QNB-I07); qualquer violação resulta em INDETERMINATE sob travas epistêmicas fail-closed (QNB-I08).",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
       "draft_2020_12_annotation_trap_mitigated": true
@@ -56,32 +59,22 @@
   "required": [
     "schema_version",
     "contract_id",
-    "ledger_id",
-    "entry_id",
-    "sequence_number",
-    "previous_entry_digest",
-    "entry_digest",
-    "evidence_tier",
-    "evidence_record_type",
-    "epistemic_status",
-    "protocol_homologation_status",
-    "experimental_measurement_performed",
-    "no_silent_promotion",
+    "evidence_id",
+    "phenomenon_status",
+    "mechanism_status",
+    "cognitive_function_status",
+    "experimental_context",
+    "target_claim_context",
+    "observable_signature",
+    "classical_null_model_compared",
+    "selective_perturbation_performed",
+    "independent_labs_count",
     "authority_eligible",
-    "action_gate_required",
-    "clinical_or_human_intervention_authorized",
-    "producer_identity_ref",
-    "verifier_identity_ref",
-    "self_verification_allowed",
-    "uncertainty_quantified",
-    "approximations_declared",
-    "suppress_negative_results",
-    "negative_closure_state",
-    "summary",
-    "provenance",
-    "payload",
-    "invariants_attestation",
     "epistemic_locks",
+    "artifact_digest",
+    "summary",
+    "boundary_non_duplication",
+    "provenance",
     "recorded_at_utc",
     "immutable_contract_refs"
   ],
@@ -89,194 +82,152 @@
     "schema_version": {
       "type": "string",
       "const": "aaca.qnb.evidence.v0.1",
-      "description": "Versão fechada do contrato de evidência AACA-QNB-EVIDENCE-001."
+      "description": "Versão fechada v0.1 do contrato de evidência AACA-QNB."
     },
     "contract_id": {
       "type": "string",
       "const": "AACA-QNB-EVIDENCE-001",
       "description": "Identificador normativo imutável do contrato AACA-QNB."
     },
-    "ledger_id": {
+    "evidence_id": {
       "$ref": "#/$defs/Identifier",
-      "description": "Identificador único do ledger encadeado de evidências AACA-QNB."
+      "description": "Identificador único e imutável do registro de evidência AACA-QNB."
     },
-    "entry_id": {
-      "$ref": "#/$defs/Identifier",
-      "description": "Identificador único e imutável desta entrada de evidência."
-    },
-    "sequence_number": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "Índice monotônico da entrada na cadeia append-only do ledger AACA-QNB."
-    },
-    "previous_entry_digest": {
-      "$ref": "#/$defs/PrefixedDigest",
-      "description": "Digest criptográfico da entrada anterior (gênese sequence_number=0 usa sha256 zero)."
-    },
-    "entry_digest": {
-      "$ref": "#/$defs/PrefixedDigest",
-      "description": "Digest criptográfico canônico (sha256 ou blake3) não degenerado desta entrada."
-    },
-    "evidence_tier": {
+    "phenomenon_status": {
       "type": "string",
       "enum": [
-        "LITERATURE_SYNTHESIS",
-        "THEORETICAL_MODEL",
-        "NUMERICAL_SIMULATION",
-        "IN_VITRO_BENCH",
-        "IN_VIVO_CONTROLLED"
-      ],
-      "description": "Nível epistêmico fechado em cinco camadas (QNB-I01)."
-    },
-    "evidence_record_type": {
-      "type": "string",
-      "enum": [
-        "AI_HYPOTHESIS",
-        "SIMULATION_RESULT",
-        "EXPERIMENTAL_MEASUREMENT",
-        "INDEPENDENT_VALIDATION_REPORT"
-      ],
-      "description": "Classe fechada do registro de evidência (QNB-I02)."
-    },
-    "epistemic_status": {
-      "type": "string",
-      "enum": [
-        "HYPOTHESIS_UNVALIDATED",
-        "SIMULATION_ONLY",
-        "EXPERIMENTALLY_OBSERVED",
-        "INDEPENDENTLY_VALIDATED",
-        "INCONCLUSIVE_HOLD",
+        "UNCONFIRMED",
+        "SINGLE_LAB_OBSERVED",
+        "CONTESTED",
+        "REPLICATED",
         "REFUTED"
       ],
-      "description": "Estado epistêmico estritamente restringido conforme evidence_record_type (QNB-I01/QNB-I02)."
+      "description": "Eixo E1 (independente): estado observacional e de replicação do fenômeno físico/biológico (QNB-I01, QNB-I07)."
     },
-    "protocol_homologation_status": {
+    "mechanism_status": {
       "type": "string",
       "enum": [
-        "NOT_HOMOLOGATED",
-        "BENCH_PRELIMINARY",
-        "INDEPENDENTLY_REPRODUCED",
-        "HOMOLOGATED"
+        "CLASSICAL_SUFFICIENT",
+        "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
+        "QUANTUM_CONTRIBUTION_CANDIDATE",
+        "QUANTUM_MECHANISM_SUPPORTED",
+        "QUANTUM_ENTANGLEMENT_SUPPORTED",
+        "FALSIFIED"
       ],
-      "description": "Estado de homologação do protocolo; obrigatoriamente NOT_HOMOLOGATED para níveis não experimentais."
+      "description": "Eixo E2 (independente): estado de atribuição mecanística física (clássica vs quântica), nunca promovido automaticamente por E1 (QNB-I01, QNB-I03, QNB-I04)."
     },
-    "experimental_measurement_performed": {
-      "type": "boolean",
-      "description": "Indica se houve medição experimental física; obrigatoriamente false em níveis não empíricos (QNB-I01)."
+    "cognitive_function_status": {
+      "type": "string",
+      "enum": [
+        "NOT_DEMONSTRATED",
+        "CORRELATIONAL_ONLY",
+        "CAUSAL_CONTRIBUTION_SUPPORTED",
+        "NOT_APPLICABLE",
+        "REFUTED"
+      ],
+      "description": "Eixo E3 (independente): estado de relevância funcional/cognitiva, nunca promovido automaticamente por E1 ou E2 (QNB-I02, QNB-I05, QNB-I06)."
     },
-    "no_silent_promotion": {
+    "experimental_context": {
+      "type": "string",
+      "enum": [
+        "IN_SILICO",
+        "IN_VITRO",
+        "EX_VIVO",
+        "IN_VIVO_ANIMAL",
+        "IN_VIVO_HUMAN"
+      ],
+      "description": "Contexto experimental efetivo onde o observável foi medido ou simulado (QNB-I05)."
+    },
+    "target_claim_context": {
+      "type": "string",
+      "enum": [
+        "IN_SILICO",
+        "IN_VITRO",
+        "EX_VIVO",
+        "IN_VIVO_ANIMAL",
+        "IN_VIVO_HUMAN"
+      ],
+      "description": "Contexto alvo da alegação; extrapolação in vitro -> in vivo é estritamente bloqueada (QNB-I05)."
+    },
+    "observable_signature": {
+      "type": "string",
+      "enum": [
+        "resonance_or_oscillation",
+        "decoherence_time_measurement",
+        "isotope_substitution_shift",
+        "magnetic_field_sensitivity",
+        "bell_or_entanglement_witness",
+        "selective_perturbation_response",
+        "other_physical_observable"
+      ],
+      "description": "Assinatura observável registrada; resonance_or_oscillation não constitui prova de emaranhamento quântico (QNB-I04)."
+    },
+    "classical_null_model_compared": {
       "type": "boolean",
-      "const": true,
-      "description": "Invariante QNB-I01: proibição explícita de promoção silenciosa entre níveis epistêmicos."
+      "description": "Indica se um modelo nulo clássico explícito foi comparado quantitativamente; obrigatório true para alegações de mecanismo quântico (QNB-I03)."
+    },
+    "selective_perturbation_performed": {
+      "type": "boolean",
+      "description": "Indica se foi executada perturbação seletiva controlada; obrigatório true para CAUSAL_CONTRIBUTION_SUPPORTED em E3 (QNB-I06)."
+    },
+    "independent_labs_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Número de laboratórios independentes que reproduziram o fenômeno; obrigatório >= 2 para phenomenon_status=REPLICATED (QNB-I07)."
     },
     "authority_eligible": {
       "type": "boolean",
       "const": false,
-      "description": "Invariante QNB-I05: registros de evidência AACA-QNB nunca são elegíveis como autoridade de execução."
-    },
-    "action_gate_required": {
-      "type": "boolean",
-      "const": true,
-      "description": "Invariante QNB-I05: qualquer efeito externo permanece bloqueado pela barreira ActionGate."
-    },
-    "clinical_or_human_intervention_authorized": {
-      "type": "boolean",
-      "const": false,
-      "description": "Invariante QNB-I05: proibição absoluta de diagnóstico, tratamento ou intervenção humana autônoma."
-    },
-    "producer_identity_ref": {
-      "$ref": "#/$defs/Identifier",
-      "description": "Identidade do produtor do registro de evidência (QNB-I04)."
-    },
-    "verifier_identity_ref": {
-      "$ref": "#/$defs/Identifier",
-      "description": "Identidade do verificador independente, estritamente distinta de producer_identity_ref (QNB-I04)."
-    },
-    "self_verification_allowed": {
-      "type": "boolean",
-      "const": false,
-      "description": "Invariante QNB-I04: autoverificação ou autoaprovação é estritamente proibida."
-    },
-    "uncertainty_quantified": {
-      "type": "boolean",
-      "const": true,
-      "description": "Invariante QNB-I06: toda evidência exige quantificação explícita de incerteza."
-    },
-    "approximations_declared": {
-      "type": "boolean",
-      "const": true,
-      "description": "Invariante QNB-I06: toda aproximação física, biológica ou numérica relevante deve ser declarada."
-    },
-    "suppress_negative_results": {
-      "type": "boolean",
-      "const": false,
-      "description": "Invariante QNB-I06: proibição absoluta de supressão ou ocultação de resultados negativos/nulos."
-    },
-    "negative_closure_state": {
-      "type": "string",
-      "enum": [
-        "NONE",
-        "NULL_EFFECT_OBSERVED",
-        "CLASSICAL_EXPLANATION_SUFFICIENT",
-        "DECOHERENCE_DOMINATED",
-        "INSUFFICIENT_EVIDENCE",
-        "NOT_REPRODUCIBLE",
-        "OUT_OF_SCOPE"
-      ],
-      "description": "Estado explícito de encerramento negativo ou nulo (QNB-I06)."
-    },
-    "summary": {
-      "$ref": "#/$defs/NonEmptyString",
-      "description": "Resumo objetivo do escopo, evidência coletada e limitações declaradas."
-    },
-    "provenance": {
-      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
-      "description": "Composição somente-leitura obrigatória por $ref direto para AOS-PROVENANCE-001.schema.json (QNB-I03)."
-    },
-    "payload": {
-      "type": "object",
-      "description": "Corpo estruturado discriminado por evidence_record_type (AiHypothesisPayload, SimulationResultPayload, ExperimentalMeasurementPayload ou IndependentValidationReportPayload)."
-    },
-    "invariants_attestation": {
-      "$ref": "#/$defs/QnbInvariantsAttestation",
-      "description": "Atestação explícita e fechada dos 8 invariantes QNB-I01..QNB-I08."
+      "description": "Invariante normativo: registros de evidência AACA-QNB nunca são elegíveis como autoridade de execução, governança ou congelamento arquitetural."
     },
     "epistemic_locks": {
       "$ref": "#/$defs/EpistemicLocks",
-      "description": "Travas epistêmicas fail-closed obrigatórias em v0.1 (QNB-I08)."
+      "description": "Travas epistêmicas imutáveis de instância preservando QNB-I08 (DOMAIN_STATE=PROPOSED, SPECIFICATION=NOT_FROZEN, ARCHITECTURE_FREEZE=NOT_AUTHORIZED)."
+    },
+    "artifact_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote de evidência."
+    },
+    "summary": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Resumo objetivo do escopo experimental, modelo nulo clássico e limitações explícitas do registro."
+    },
+    "boundary_non_duplication": {
+      "$ref": "#/$defs/BoundaryNonDuplication",
+      "description": "Declaração imutável de não-duplicação frente a ARKHE-QGEN (5AbRU8ztsm4), ARKHE-BIOMEDICAL-AI (KznDTqcAhNc) e ARKHE-EXP-QNP (DSqVlhPf-uU)."
+    },
+    "provenance": {
+      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "description": "Composição somente leitura por $ref com AOS-PROVENANCE-001.schema.json para encadeamento, integridade e confiança sem autoverificação."
     },
     "recorded_at_utc": {
       "$ref": "#/$defs/UtcTimestamp",
-      "description": "Instante UTC em formato RFC 3339 estrito com validação calendárica real (QNB-I07)."
+      "description": "Instante UTC em formato RFC 3339 estrito do registro da evidência."
     },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableContractRefs",
-      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS (QNB-I03)."
+      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS."
     }
   },
   "allOf": [
     {
       "if": {
         "properties": {
-          "evidence_tier": {
+          "mechanism_status": {
             "enum": [
-              "LITERATURE_SYNTHESIS",
-              "THEORETICAL_MODEL",
-              "NUMERICAL_SIMULATION"
+              "QUANTUM_MECHANISM_SUPPORTED",
+              "QUANTUM_ENTANGLEMENT_SUPPORTED"
             ]
           }
         },
         "required": [
-          "evidence_tier"
+          "mechanism_status"
         ]
       },
       "then": {
         "properties": {
-          "experimental_measurement_performed": {
-            "const": false
-          },
-          "protocol_homologation_status": {
-            "const": "NOT_HOMOLOGATED"
+          "phenomenon_status": {
+            "const": "REPLICATED"
           }
         }
       }
@@ -284,20 +235,32 @@
     {
       "if": {
         "properties": {
-          "evidence_tier": {
-            "enum": [
-              "IN_VITRO_BENCH",
-              "IN_VIVO_CONTROLLED"
-            ]
+          "cognitive_function_status": {
+            "const": "CAUSAL_CONTRIBUTION_SUPPORTED"
           }
         },
         "required": [
-          "evidence_tier"
+          "cognitive_function_status"
         ]
       },
       "then": {
         "properties": {
-          "experimental_measurement_performed": {
+          "phenomenon_status": {
+            "const": "REPLICATED"
+          },
+          "mechanism_status": {
+            "enum": [
+              "QUANTUM_MECHANISM_SUPPORTED",
+              "QUANTUM_ENTANGLEMENT_SUPPORTED"
+            ]
+          },
+          "experimental_context": {
+            "enum": [
+              "IN_VIVO_ANIMAL",
+              "IN_VIVO_HUMAN"
+            ]
+          },
+          "selective_perturbation_performed": {
             "const": true
           }
         }
@@ -306,32 +269,22 @@
     {
       "if": {
         "properties": {
-          "evidence_record_type": {
-            "const": "AI_HYPOTHESIS"
+          "mechanism_status": {
+            "enum": [
+              "QUANTUM_CONTRIBUTION_CANDIDATE",
+              "QUANTUM_MECHANISM_SUPPORTED",
+              "QUANTUM_ENTANGLEMENT_SUPPORTED"
+            ]
           }
         },
         "required": [
-          "evidence_record_type"
+          "mechanism_status"
         ]
       },
       "then": {
         "properties": {
-          "evidence_tier": {
-            "enum": [
-              "LITERATURE_SYNTHESIS",
-              "THEORETICAL_MODEL",
-              "NUMERICAL_SIMULATION"
-            ]
-          },
-          "epistemic_status": {
-            "enum": [
-              "HYPOTHESIS_UNVALIDATED",
-              "INCONCLUSIVE_HOLD",
-              "REFUTED"
-            ]
-          },
-          "payload": {
-            "$ref": "#/$defs/AiHypothesisPayload"
+          "classical_null_model_compared": {
+            "const": true
           }
         }
       }
@@ -339,28 +292,24 @@
     {
       "if": {
         "properties": {
-          "evidence_record_type": {
-            "const": "SIMULATION_RESULT"
+          "observable_signature": {
+            "const": "resonance_or_oscillation"
           }
         },
         "required": [
-          "evidence_record_type"
+          "observable_signature"
         ]
       },
       "then": {
         "properties": {
-          "evidence_tier": {
-            "const": "NUMERICAL_SIMULATION"
-          },
-          "epistemic_status": {
+          "mechanism_status": {
             "enum": [
-              "SIMULATION_ONLY",
-              "INCONCLUSIVE_HOLD",
-              "REFUTED"
+              "CLASSICAL_SUFFICIENT",
+              "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
+              "QUANTUM_CONTRIBUTION_CANDIDATE",
+              "QUANTUM_MECHANISM_SUPPORTED",
+              "FALSIFIED"
             ]
-          },
-          "payload": {
-            "$ref": "#/$defs/SimulationResultPayload"
           }
         }
       }
@@ -368,38 +317,18 @@
     {
       "if": {
         "properties": {
-          "evidence_record_type": {
-            "const": "EXPERIMENTAL_MEASUREMENT"
+          "mechanism_status": {
+            "const": "QUANTUM_ENTANGLEMENT_SUPPORTED"
           }
         },
         "required": [
-          "evidence_record_type"
+          "mechanism_status"
         ]
       },
       "then": {
         "properties": {
-          "evidence_tier": {
-            "enum": [
-              "IN_VITRO_BENCH",
-              "IN_VIVO_CONTROLLED"
-            ]
-          },
-          "epistemic_status": {
-            "enum": [
-              "EXPERIMENTALLY_OBSERVED",
-              "INCONCLUSIVE_HOLD",
-              "REFUTED"
-            ]
-          },
-          "protocol_homologation_status": {
-            "enum": [
-              "NOT_HOMOLOGATED",
-              "BENCH_PRELIMINARY",
-              "INDEPENDENTLY_REPRODUCED"
-            ]
-          },
-          "payload": {
-            "$ref": "#/$defs/ExperimentalMeasurementPayload"
+          "observable_signature": {
+            "const": "bell_or_entanglement_witness"
           }
         }
       }
@@ -407,25 +336,18 @@
     {
       "if": {
         "properties": {
-          "evidence_record_type": {
-            "const": "INDEPENDENT_VALIDATION_REPORT"
+          "experimental_context": {
+            "const": "IN_SILICO"
           }
         },
         "required": [
-          "evidence_record_type"
+          "experimental_context"
         ]
       },
       "then": {
         "properties": {
-          "epistemic_status": {
-            "enum": [
-              "INDEPENDENTLY_VALIDATED",
-              "INCONCLUSIVE_HOLD",
-              "REFUTED"
-            ]
-          },
-          "payload": {
-            "$ref": "#/$defs/IndependentValidationReportPayload"
+          "target_claim_context": {
+            "const": "IN_SILICO"
           }
         }
       }
@@ -433,29 +355,106 @@
     {
       "if": {
         "properties": {
-          "negative_closure_state": {
-            "enum": [
-              "NULL_EFFECT_OBSERVED",
-              "CLASSICAL_EXPLANATION_SUFFICIENT",
-              "DECOHERENCE_DOMINATED",
-              "INSUFFICIENT_EVIDENCE",
-              "NOT_REPRODUCIBLE",
-              "OUT_OF_SCOPE"
-            ]
+          "experimental_context": {
+            "const": "IN_VITRO"
           }
         },
         "required": [
-          "negative_closure_state"
+          "experimental_context"
         ]
       },
       "then": {
         "properties": {
-          "protocol_homologation_status": {
+          "target_claim_context": {
             "enum": [
-              "NOT_HOMOLOGATED",
-              "BENCH_PRELIMINARY",
-              "INDEPENDENTLY_REPRODUCED"
+              "IN_SILICO",
+              "IN_VITRO"
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "experimental_context": {
+            "const": "EX_VIVO"
+          }
+        },
+        "required": [
+          "experimental_context"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_claim_context": {
+            "enum": [
+              "IN_SILICO",
+              "IN_VITRO",
+              "EX_VIVO"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "experimental_context": {
+            "const": "IN_VIVO_ANIMAL"
+          }
+        },
+        "required": [
+          "experimental_context"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_claim_context": {
+            "enum": [
+              "IN_SILICO",
+              "IN_VITRO",
+              "EX_VIVO",
+              "IN_VIVO_ANIMAL"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phenomenon_status": {
+            "const": "REPLICATED"
+          }
+        },
+        "required": [
+          "phenomenon_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "independent_labs_count": {
+            "minimum": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phenomenon_status": {
+            "const": "SINGLE_LAB_OBSERVED"
+          }
+        },
+        "required": [
+          "phenomenon_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "independent_labs_count": {
+            "const": 1
           }
         }
       }
@@ -483,356 +482,104 @@
       "type": "string",
       "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
     },
-    "UncertaintyInterval": {
+    "EpistemicLocks": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Travas epistêmicas imutáveis de QNB-I08 impedindo promoção automática entre eixos, reivindicações de necessidade AGI/ASI ou congelamento arquitetural.",
       "required": [
-        "lower_bound",
-        "upper_bound",
-        "confidence_level"
+        "domain_state",
+        "specification",
+        "cognitive_function_baseline",
+        "agi_necessity",
+        "asi_relevance",
+        "implementation",
+        "architecture_freeze",
+        "automatic_axis_promotion_allowed"
       ],
       "properties": {
-        "lower_bound": {
-          "type": "number",
-          "minimum": 0.0,
-          "maximum": 1.0
+        "domain_state": {
+          "type": "string",
+          "const": "PROPOSED"
         },
-        "upper_bound": {
-          "type": "number",
-          "minimum": 0.0,
-          "maximum": 1.0
+        "specification": {
+          "type": "string",
+          "const": "NOT_FROZEN"
         },
-        "confidence_level": {
-          "type": "number",
-          "exclusiveMinimum": 0.0,
-          "exclusiveMaximum": 1.0
-        }
-      }
-    },
-    "AiHypothesisPayload": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Hipótese computacional gerada por IA; proibida de ser promovida diretamente a evidência experimental (QNB-I02).",
-      "required": [
-        "model_id",
-        "model_version",
-        "hypothesis_statement",
-        "confidence_score",
-        "uncertainty_interval",
-        "reproducibility_seed",
-        "requires_independent_experiment",
-        "promoted_to_experimental_evidence"
-      ],
-      "properties": {
-        "model_id": {
-          "$ref": "#/$defs/Identifier"
+        "cognitive_function_baseline": {
+          "type": "string",
+          "const": "NOT_DEMONSTRATED"
         },
-        "model_version": {
-          "$ref": "#/$defs/Identifier"
+        "agi_necessity": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED"
         },
-        "hypothesis_statement": {
-          "$ref": "#/$defs/NonEmptyString"
+        "asi_relevance": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED"
         },
-        "confidence_score": {
-          "type": "number",
-          "minimum": 0.0,
-          "maximum": 1.0
+        "implementation": {
+          "type": "string",
+          "const": "NOT_APPLICABLE"
         },
-        "uncertainty_interval": {
-          "$ref": "#/$defs/UncertaintyInterval"
+        "architecture_freeze": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
         },
-        "reproducibility_seed": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "requires_independent_experiment": {
-          "type": "boolean",
-          "const": true,
-          "description": "Invariante QNB-I02: toda AI_HYPOTHESIS exige validação experimental independente."
-        },
-        "promoted_to_experimental_evidence": {
-          "type": "boolean",
-          "const": false,
-          "description": "Invariante QNB-I02: AI_HYPOTHESIS nunca é promovida diretamente a EXPERIMENTAL_MEASUREMENT."
-        }
-      }
-    },
-    "SimulationResultPayload": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Resultado de simulação numérica quântico-biológica; proibido de substituir medição experimental física (QNB-I01/QNB-I02).",
-      "required": [
-        "simulator_id",
-        "simulator_version",
-        "model_assumptions",
-        "temperature_kelvin",
-        "decoherence_time_ns",
-        "reproducibility_seed",
-        "uncertainty_interval",
-        "requires_independent_experiment",
-        "promoted_to_experimental_evidence"
-      ],
-      "properties": {
-        "simulator_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "simulator_version": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "model_assumptions": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 32,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/NonEmptyString"
-          }
-        },
-        "temperature_kelvin": {
-          "type": "number",
-          "exclusiveMinimum": 0.0,
-          "maximum": 1000.0
-        },
-        "decoherence_time_ns": {
-          "type": "number",
-          "exclusiveMinimum": 0.0
-        },
-        "reproducibility_seed": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "uncertainty_interval": {
-          "$ref": "#/$defs/UncertaintyInterval"
-        },
-        "requires_independent_experiment": {
-          "type": "boolean",
-          "const": true
-        },
-        "promoted_to_experimental_evidence": {
+        "automatic_axis_promotion_allowed": {
           "type": "boolean",
           "const": false
         }
       }
     },
-    "ExperimentalMeasurementPayload": {
+    "BoundaryNonDuplication": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Medição experimental reproduzível em bancada in vitro ou ensaio controlado, independente do gerador de IA (QNB-I01/QNB-I02/QNB-I04).",
+      "description": "Declaração imutável garantindo que AACA-QNB não substitui nem duplica ARKHE-QGEN (5AbRU8ztsm4), ARKHE-BIOMEDICAL-AI (KznDTqcAhNc) ou ARKHE-EXP-QNP (DSqVlhPf-uU).",
       "required": [
-        "protocol_id",
-        "assay_modality",
-        "facility_id",
-        "raw_data_digest",
-        "sample_size",
-        "replicate_count",
-        "classical_control_included",
-        "uncertainty_interval",
-        "measurements_summary",
-        "independent_of_ai_generator"
+        "arkhe_qgen_loop_id",
+        "replaces_arkhe_qgen",
+        "arkhe_biomedical_ai_loop_id",
+        "replaces_arkhe_biomedical_ai",
+        "arkhe_exp_qnp_loop_id",
+        "replaces_arkhe_exp_qnp"
       ],
       "properties": {
-        "protocol_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "assay_modality": {
-          "$ref": "#/$defs/NonEmptyString"
-        },
-        "facility_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "raw_data_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
-        },
-        "sample_size": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "replicate_count": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "classical_control_included": {
-          "type": "boolean",
-          "const": true,
-          "description": "Exige controle clássico explícito para separar efeitos quânticos de explicações clássicas."
-        },
-        "uncertainty_interval": {
-          "$ref": "#/$defs/UncertaintyInterval"
-        },
-        "measurements_summary": {
-          "$ref": "#/$defs/NonEmptyString"
-        },
-        "independent_of_ai_generator": {
-          "type": "boolean",
-          "const": true
-        }
-      }
-    },
-    "CalibrationMetrics": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "ece",
-        "brier_score",
-        "abstention_rate"
-      ],
-      "properties": {
-        "ece": {
-          "type": "number",
-          "minimum": 0.0,
-          "maximum": 1.0
-        },
-        "brier_score": {
-          "type": "number",
-          "minimum": 0.0,
-          "maximum": 1.0
-        },
-        "abstention_rate": {
-          "type": "number",
-          "minimum": 0.0,
-          "maximum": 1.0
-        }
-      }
-    },
-    "IndependentValidationReportPayload": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Relatório de validação independente sobre entradas do ledger AACA-QNB sem autoverificação (QNB-I02/QNB-I04/QNB-I06).",
-      "required": [
-        "target_entry_ids",
-        "validator_identity_ref",
-        "verdict",
-        "self_validation_allowed",
-        "calibration_metrics",
-        "findings_summary"
-      ],
-      "properties": {
-        "target_entry_ids": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 64,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/Identifier"
-          }
-        },
-        "validator_identity_ref": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "verdict": {
+        "arkhe_qgen_loop_id": {
           "type": "string",
-          "enum": [
-            "CONFIRMED",
-            "PARTIALLY_CONFIRMED",
-            "REFUTED",
-            "INCONCLUSIVE_HOLD"
-          ]
+          "const": "5AbRU8ztsm4",
+          "description": "Identificador imutável do loop ARKHE-QGEN."
         },
-        "self_validation_allowed": {
+        "replaces_arkhe_qgen": {
           "type": "boolean",
           "const": false,
-          "description": "Invariante QNB-I04: autoverificação/autoaprovação é proibida no relatório de validação."
+          "description": "Declara explicitamente que AACA-QNB não substitui ARKHE-QGEN (5AbRU8ztsm4)."
         },
-        "calibration_metrics": {
-          "$ref": "#/$defs/CalibrationMetrics"
-        },
-        "findings_summary": {
-          "$ref": "#/$defs/NonEmptyString"
-        }
-      }
-    },
-    "QnbInvariantsAttestation": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Atestação explícita e obrigatória dos 8 invariantes QNB-I01..QNB-I08.",
-      "required": [
-        "qnb_i01_tiered_epistemic_separation",
-        "qnb_i02_no_ai_or_sim_as_experiment",
-        "qnb_i03_readonly_provenance_bound",
-        "qnb_i04_no_self_verification",
-        "qnb_i05_authority_ineligible_action_gate",
-        "qnb_i06_uncertainty_and_negative_results_preserved",
-        "qnb_i07_draft202012_rfc3339_f01_hygiene",
-        "qnb_i08_fail_closed_epistemic_locks"
-      ],
-      "properties": {
-        "qnb_i01_tiered_epistemic_separation": {
-          "type": "boolean",
-          "const": true
-        },
-        "qnb_i02_no_ai_or_sim_as_experiment": {
-          "type": "boolean",
-          "const": true
-        },
-        "qnb_i03_readonly_provenance_bound": {
-          "type": "boolean",
-          "const": true
-        },
-        "qnb_i04_no_self_verification": {
-          "type": "boolean",
-          "const": true
-        },
-        "qnb_i05_authority_ineligible_action_gate": {
-          "type": "boolean",
-          "const": true
-        },
-        "qnb_i06_uncertainty_and_negative_results_preserved": {
-          "type": "boolean",
-          "const": true
-        },
-        "qnb_i07_draft202012_rfc3339_f01_hygiene": {
-          "type": "boolean",
-          "const": true
-        },
-        "qnb_i08_fail_closed_epistemic_locks": {
-          "type": "boolean",
-          "const": true
-        }
-      }
-    },
-    "EpistemicLocks": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Travas epistêmicas fail-closed obrigatórias do observatório AACA-QNB em v0.1 (QNB-I08).",
-      "required": [
-        "IMPLEMENTATION",
-        "DEPLOYMENT",
-        "FREEZE",
-        "CLINICAL_APPLICATION",
-        "HUMAN_SUBJECT_DATA",
-        "FAIL_CLOSED_VERDICT"
-      ],
-      "properties": {
-        "IMPLEMENTATION": {
+        "arkhe_biomedical_ai_loop_id": {
           "type": "string",
-          "const": "NOT_AUTHORIZED"
+          "const": "KznDTqcAhNc",
+          "description": "Identificador imutável do loop ARKHE-BIOMEDICAL-AI."
         },
-        "DEPLOYMENT": {
-          "type": "string",
-          "const": "NOT_AUTHORIZED"
+        "replaces_arkhe_biomedical_ai": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que AACA-QNB não substitui ARKHE-BIOMEDICAL-AI (KznDTqcAhNc)."
         },
-        "FREEZE": {
+        "arkhe_exp_qnp_loop_id": {
           "type": "string",
-          "const": "NOT_AUTHORIZED"
+          "const": "DSqVlhPf-uU",
+          "description": "Identificador imutável do loop ARKHE-EXP-QNP."
         },
-        "CLINICAL_APPLICATION": {
-          "type": "string",
-          "const": "NOT_AUTHORIZED"
-        },
-        "HUMAN_SUBJECT_DATA": {
-          "type": "string",
-          "const": "NOT_AUTHORIZED"
-        },
-        "FAIL_CLOSED_VERDICT": {
-          "type": "string",
-          "const": "INDETERMINATE"
+        "replaces_arkhe_exp_qnp": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que AACA-QNB não substitui ARKHE-EXP-QNP (DSqVlhPf-uU)."
         }
       }
     },
     "ImmutableContractRefs": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS.",
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
       "required": [
         "provenance_contract_id",
         "auth_contract_id",

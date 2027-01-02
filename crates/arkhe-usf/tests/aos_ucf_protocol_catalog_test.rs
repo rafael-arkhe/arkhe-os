@@ -85,7 +85,7 @@ const HOMOLOGATION_PROMOTED_STATES: [&str; 7] = [
     "CONFORMANCE_VERIFIED",
 ];
 
-const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 83] = [
+const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 126] = [
     // Onda 1 (11 protocolos)
     ("UCF-NET-001", "PSDL-T001", "TCP"),
     ("UCF-NET-002", "PSDL-T002", "UDP"),
@@ -180,6 +180,83 @@ const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 83] = [
     ("UCF-P2P-024", "PSDL-T082", "Hyperlane"),
     ("UCF-P2P-025", "PSDL-T083", "Axelar"),
     ("UCF-P2P-026", "PSDL-T084", "Ethereum JSON-RPC"),
+    // Onda 5A — fechamento 100% dos 14 protocolos R3 pendentes (PSDL-T085..T098)
+    ("UCF-NET-006", "PSDL-T085", "OpenVPN"),
+    ("UCF-NET-020", "PSDL-T086", "SIP"),
+    ("UCF-API-007", "PSDL-T087", "XML-RPC"),
+    ("UCF-API-014", "PSDL-T088", "WS-ReliableMessaging"),
+    ("UCF-API-016", "PSDL-T089", "WS-BusinessActivity"),
+    ("UCF-MSG-005", "PSDL-T090", "STOMP"),
+    ("UCF-STO-002", "PSDL-T091", "SFTP"),
+    ("UCF-STO-003", "PSDL-T092", "FTP"),
+    ("UCF-STO-004", "PSDL-T093", "FTPS"),
+    ("UCF-STO-005", "PSDL-T094", "SMB/CIFS"),
+    ("UCF-STO-006", "PSDL-T095", "NFS"),
+    ("UCF-STO-011", "PSDL-T096", "SMTP"),
+    ("UCF-OBS-002", "PSDL-T097", "OpAMP"),
+    ("UCF-OBS-003", "PSDL-T098", "SNMPv3"),
+    // Onda 5A — fechamento 100% dos 29 protocolos R2 pendentes (PSDL-T099..T127 — 100% H-SA-I02)
+    ("UCF-NET-007", "PSDL-T099", "DNS"),
+    ("UCF-NET-008", "PSDL-T100", "DoH"),
+    ("UCF-NET-009", "PSDL-T101", "DoT"),
+    ("UCF-NET-010", "PSDL-T102", "NTP"),
+    ("UCF-NET-017", "PSDL-T103", "Media over QUIC (MoQ)"),
+    ("UCF-NET-018", "PSDL-T104", "RTP"),
+    ("UCF-NET-019", "PSDL-T105", "SRTP"),
+    ("UCF-NET-021", "PSDL-T106", "SRT"),
+    ("UCF-NET-022", "PSDL-T107", "RTMP"),
+    ("UCF-NET-025", "PSDL-T108", "SSE"),
+    ("UCF-MSG-004", "PSDL-T109", "XMPP"),
+    ("UCF-MSG-008", "PSDL-T110", "Matrix"),
+    ("UCF-MSG-009", "PSDL-T111", "ActivityPub"),
+    ("UCF-MSG-013", "PSDL-T112", "Gossip"),
+    ("UCF-P2P-002", "PSDL-T113", "devp2p"),
+    ("UCF-P2P-003", "PSDL-T114", "Kademlia"),
+    ("UCF-P2P-006", "PSDL-T115", "Gossipsub"),
+    ("UCF-P2P-008", "PSDL-T116", "IPFS"),
+    ("UCF-P2P-009", "PSDL-T117", "Bitswap"),
+    ("UCF-P2P-010", "PSDL-T118", "Hypercore"),
+    ("UCF-P2P-011", "PSDL-T119", "Holepunch"),
+    ("UCF-P2P-014", "PSDL-T120", "Waku"),
+    ("UCF-P2P-015", "PSDL-T121", "XMTP"),
+    ("UCF-P2P-017", "PSDL-T122", "Push Protocol"),
+    ("UCF-P2P-019", "PSDL-T123", "Whisper (legacy)"),
+    ("UCF-P2P-027", "PSDL-T124", "GraphQL / The Graph"),
+    ("UCF-STO-012", "PSDL-T125", "IMAP"),
+    ("UCF-STO-013", "PSDL-T126", "POP3"),
+    ("UCF-OBS-004", "PSDL-T127", "Syslog RFC 5424"),
+];
+
+const EXPECTED_WAVE5A_R3_PSDS: [&str; 14] = [
+    "PSDL-T085",
+    "PSDL-T086",
+    "PSDL-T087",
+    "PSDL-T088",
+    "PSDL-T089",
+    "PSDL-T090",
+    "PSDL-T091",
+    "PSDL-T092",
+    "PSDL-T093",
+    "PSDL-T094",
+    "PSDL-T095",
+    "PSDL-T096",
+    "PSDL-T097",
+    "PSDL-T098",
+];
+
+const EXPECTED_WAVE5A_P2P_R2_PSDS: [&str; 12] = [
+    "PSDL-T113",
+    "PSDL-T114",
+    "PSDL-T115",
+    "PSDL-T116",
+    "PSDL-T117",
+    "PSDL-T118",
+    "PSDL-T119",
+    "PSDL-T120",
+    "PSDL-T121",
+    "PSDL-T122",
+    "PSDL-T123",
+    "PSDL-T124",
 ];
 
 const EXPECTED_WAVE4_P8_PSDS: [&str; 9] = [
@@ -1182,9 +1259,9 @@ fn validate_catalog_psdl_fixture_cross_refs(
         .ok_or_else(|| {
             "FAIL_CLOSED: positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string()
         })?;
-    if positive_psds.len() != 84 {
+    if positive_psds.len() != 127 {
         return Err(format!(
-            "FAIL_CLOSED: esperadas 84 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json, obtidas {}",
+            "FAIL_CLOSED: esperadas 127 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json, obtidas {}",
             positive_psds.len()
         ));
     }
@@ -1352,23 +1429,24 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     validate_catalog_semantics(&schema, &catalog)
         .unwrap_or_else(|err| panic!("catálogo canônico UCF falhou validação fail-closed: {err}"));
 
-    // Guarda cruzada fail-closed: 84/84 psd_ref concretos (83 protocols[*] + TAX-CORR-16)
+    // Guarda cruzada fail-closed: 127/127 psd_ref concretos (126 protocols[*] + TAX-CORR-16)
     // devem existir em ARKHE-OS-PSDL-FIXTURES-v0.1.json com declaration_digest idêntico.
     let psdl_fixtures = load_json(PSDL_FIXTURES_REL_PATH);
     validate_catalog_psdl_fixture_cross_refs(&catalog, &psdl_fixtures).unwrap_or_else(|err| {
         panic!("guarda cruzada Catálogo UCF <-> Fixtures PSDL falhou: {err}")
     });
 
-    // Verifica Ondas 1+2+3+4 de homologação H0: exatamente 83/138 (60.14%) em H0 (DISCOVERED)
-    // com PSDL-T001..T011 e PSDL-T013..T084, 55/138 em NOT_ASSESSED com PENDING_PSD,
-    // e 100% de correspondência de digest com as 84 PSDs positivas (83 catálogo + C2PA em TAX-CORR-16)
+    // Verifica Ondas 1+2+3+4+5A de homologação H0: exatamente 126/138 (91.30%) em H0 (DISCOVERED)
+    // com PSDL-T001..T011 e PSDL-T013..T127, 12/138 (R1) em NOT_ASSESSED com PENDING_PSD,
+    // 0 protocolos R4/R3/R2 pendentes (100% H-SA-I02) e 100% de correspondência de digest com as
+    // 127 PSDs positivas (126 catálogo + C2PA em TAX-CORR-16).
     let positive_psds = psdl_fixtures["positive_psds"]
         .as_array()
         .expect("ARKHE-OS-PSDL-FIXTURES-v0.1.json deve declarar positive_psds");
     assert_eq!(
         positive_psds.len(),
-        84,
-        "fixtures PSDL devem conter exatamente 84 PSDs positivas (PSDL-T001..T084)"
+        127,
+        "fixtures PSDL devem conter exatamente 127 PSDs positivas (PSDL-T001..T127)"
     );
     let psds_by_id: BTreeMap<&str, &Value> = positive_psds
         .iter()
@@ -1380,6 +1458,7 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     let mut pending_count = 0usize;
     let mut r4_total = 0usize;
     let mut r4_not_assessed: Vec<&str> = Vec::new();
+    let mut r2_r4_not_assessed: Vec<&str> = Vec::new();
     let mut p8_not_assessed: Vec<&str> = Vec::new();
     let mut fin_not_assessed: Vec<&str> = Vec::new();
     for rec in protocols {
@@ -1387,6 +1466,7 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
         let is_r4 = rec["operation_classes"]
             .as_array()
             .is_some_and(|arr| arr.iter().any(|c| c.as_str() == Some("R4")));
+        let is_r2_to_r4 = has_r2_to_r4(rec);
         let is_p8_or_id =
             rec["layer"].as_str() == Some("P8") || rec["domain"].as_str() == Some("UCF-ID");
         let is_fin = rec["domain"].as_str() == Some("UCF-FIN");
@@ -1403,6 +1483,9 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
                 if is_r4 {
                     r4_not_assessed.push(pid);
                 }
+                if is_r2_to_r4 {
+                    r2_r4_not_assessed.push(pid);
+                }
                 if is_p8_or_id {
                     p8_not_assessed.push(pid);
                 }
@@ -1416,10 +1499,10 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     }
     assert_eq!(
         h0_records.len(),
-        83,
-        "Ondas 1+2+3+4 H0 devem conter exatamente 83/138 (60.14%) protocolos homologados em H0"
+        126,
+        "Ondas 1+2+3+4+5A H0 devem conter exatamente 126/138 (91.30%) protocolos homologados em H0"
     );
-    assert_eq!(pending_count, 55);
+    assert_eq!(pending_count, 12);
     assert_eq!(
         r4_total, 27,
         "catálogo UCF deve conter exatamente 27 protocolos com classe R4"
@@ -1427,6 +1510,10 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     assert!(
         r4_not_assessed.is_empty(),
         "Onda 3 H0 exige 0 protocolos R4 em NOT_ASSESSED, mas restam: {r4_not_assessed:?}"
+    );
+    assert!(
+        r2_r4_not_assessed.is_empty(),
+        "Onda 5A H0 exige 0 protocolos R2–R4 em NOT_ASSESSED (100% H-SA-I02), mas restam: {r2_r4_not_assessed:?}"
     );
     assert!(
         p8_not_assessed.is_empty(),
@@ -1587,6 +1674,36 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
         );
     }
 
+    // Onda 5A: PSDs R3 (PSDL-T085..T098) explicitam FINALIZED e confirmação independente (UCF-I30)
+    for r3_psd_id in EXPECTED_WAVE5A_R3_PSDS {
+        let psd = psds_by_id
+            .get(r3_psd_id)
+            .unwrap_or_else(|| panic!("fixture R3 da Onda 5A ausente: '{r3_psd_id}'"));
+        let finality = psd["semantic_claims"]["finality_semantics"]
+            .as_str()
+            .unwrap_or("");
+        assert!(
+            finality.contains("FINALIZED") && finality.contains("UCF-I30"),
+            "PSD R3 '{r3_psd_id}' da Onda 5A deve explicitar FINALIZED e confirmação independente (UCF-I30)"
+        );
+    }
+
+    // Onda 5A: PSDs UCF-P2P R2 (PSDL-T113..T124) explicitam finality_profile (UCF-I30) e safe_level_available=false sem invenção
+    for p2p_psd_id in EXPECTED_WAVE5A_P2P_R2_PSDS {
+        let psd = psds_by_id
+            .get(p2p_psd_id)
+            .unwrap_or_else(|| panic!("fixture UCF-P2P R2 da Onda 5A ausente: '{p2p_psd_id}'"));
+        let finality = psd["semantic_claims"]["finality_semantics"]
+            .as_str()
+            .unwrap_or("");
+        assert!(
+            finality.contains("finality_profile")
+                && finality.contains("UCF-I30")
+                && finality.contains("safe_level_available=false"),
+            "PSD UCF-P2P R2 '{p2p_psd_id}' da Onda 5A deve declarar finality_profile (UCF-I30) e safe_level_available=false"
+        );
+    }
+
     // Verifica fechamento de 100% dos 5 casos IoT/Telemetria (IOT-TEL-001..005) em H0
     for case in catalog["iot_telemetry_cases"].as_array().unwrap() {
         let cid = case["case_id"].as_str().unwrap();
@@ -1729,12 +1846,14 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
         "ProtocolRecord.allOf deve declarar explicitamente a regra condicional H-SA-I02"
     );
 
-    // Localiza um protocolo R2–R4 ainda em NOT_ASSESSED (ex.: UCF-NET-004) e um estritamente R0–R1 (UCF-NET-012)
+    // Após a Onda 5A (100% H-SA-I02), 0 protocolos R2–R4 permanecem em NOT_ASSESSED;
+    // sintetiza um registro R2–R4 com PENDING_PSD para testar fail-closed de H-SA-I02 e
+    // localiza um protocolo estritamente R0–R1 ainda em NOT_ASSESSED (ex.: UCF-NET-012).
     let protocols = catalog["protocols"].as_array().unwrap();
-    let not_assessed_r2_idx = protocols
+    let r2_r4_idx = protocols
         .iter()
-        .position(|p| p["conformance_state"] == "NOT_ASSESSED" && has_r2_to_r4(p))
-        .expect("catálogo deve conter protocolo R2–R4 em NOT_ASSESSED");
+        .position(has_r2_to_r4)
+        .expect("catálogo deve conter protocolo R2–R4");
     let not_assessed_r0_r1_idx = protocols
         .iter()
         .position(|p| p["conformance_state"] == "NOT_ASSESSED" && !has_r2_to_r4(p))
@@ -1744,8 +1863,9 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
     for state in HOMOLOGATION_PROMOTED_STATES {
         let stage = expected_stage_for_conformance_state(state).unwrap();
         let mut pending_promoted = catalog.clone();
-        pending_promoted["protocols"][not_assessed_r2_idx]["conformance_state"] = json!(state);
-        pending_promoted["protocols"][not_assessed_r2_idx]["homologation_evidence"] = json!({
+        pending_promoted["protocols"][r2_r4_idx]["psd_ref"] = json!({"status": "PENDING_PSD"});
+        pending_promoted["protocols"][r2_r4_idx]["conformance_state"] = json!(state);
+        pending_promoted["protocols"][r2_r4_idx]["homologation_evidence"] = json!({
             "achieved_stage": stage,
             "evidence_ids": ["EV-H-01", "EV-H-02", "EV-H-13"],
             "artifact_ref": format!("psdl://invalid#{stage}"),
@@ -1777,8 +1897,12 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
     // 3. Positivo: estados operacionais de contenção (QUARANTINED/DEGRADED/UNAVAILABLE) em R2–R4 com PENDING_PSD não são bloqueados por H-SA-I02
     for containment_state in ["QUARANTINED", "DEGRADED", "UNAVAILABLE"] {
         let mut contained_r2 = catalog.clone();
-        contained_r2["protocols"][not_assessed_r2_idx]["conformance_state"] =
-            json!(containment_state);
+        contained_r2["protocols"][r2_r4_idx]["psd_ref"] = json!({"status": "PENDING_PSD"});
+        contained_r2["protocols"][r2_r4_idx]
+            .as_object_mut()
+            .unwrap()
+            .remove("homologation_evidence");
+        contained_r2["protocols"][r2_r4_idx]["conformance_state"] = json!(containment_state);
         validate_catalog_semantics(&schema, &contained_r2).unwrap_or_else(|err| {
             panic!(
                 "transição de contenção '{containment_state}' em R2–R4 com PENDING_PSD deveria ser aceita: {err}"
@@ -1883,9 +2007,9 @@ fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
     let fixtures = load_json(PSDL_FIXTURES_REL_PATH);
 
     validate_catalog_psdl_fixture_cross_refs(&catalog, &fixtures)
-        .expect("catálogo canônico deve reconciliar 84/84 digests com as fixtures PSDL");
+        .expect("catálogo canônico deve reconciliar 127/127 digests com as fixtures PSDL");
 
-    // 1. Adulteração de 1 caractere em cada um dos 83 protocolos H0 (PSDL-T001..T011, PSDL-T013..T084) falha fechado
+    // 1. Adulteração de 1 caractere em cada um dos 126 protocolos H0 (PSDL-T001..T011, PSDL-T013..T127) falha fechado
     let protocols = catalog["protocols"].as_array().unwrap();
     let mut tampered_protocols = 0usize;
     for (idx, rec) in protocols.iter().enumerate() {
@@ -1905,7 +2029,7 @@ fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
             tampered_protocols += 1;
         }
     }
-    assert_eq!(tampered_protocols, 83);
+    assert_eq!(tampered_protocols, 126);
 
     // 2. Adulteração de 1 caractere em TAX-CORR-16 (C2PA / PSDL-T012) falha fechado
     let c2pa_idx = catalog["taxonomic_corrections"]

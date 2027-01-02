@@ -162,6 +162,80 @@ impl UsfAgiModalKind {
     }
 }
 
+/// Os 5 Perfis Operacionais canônicos do Standalone App AGI (`SA-I10`),
+/// com serialização RFC 8785 JCS idêntica em `arkhe`, `arkhe-chain`, `arkhe-os` e `quadratic-agi`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OperationalProfile {
+    LocalOnline,
+    LocalOffline,
+    DistributedConnected,
+    #[default]
+    Degraded,
+    Recovery,
+}
+
+impl OperationalProfile {
+    pub const ALL: [OperationalProfile; 5] = [
+        OperationalProfile::LocalOnline,
+        OperationalProfile::LocalOffline,
+        OperationalProfile::DistributedConnected,
+        OperationalProfile::Degraded,
+        OperationalProfile::Recovery,
+    ];
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::LocalOnline => "LOCAL_ONLINE",
+            Self::LocalOffline => "LOCAL_OFFLINE",
+            Self::DistributedConnected => "DISTRIBUTED_CONNECTED",
+            Self::Degraded => "DEGRADED",
+            Self::Recovery => "RECOVERY",
+        }
+    }
+
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::LocalOnline => "Local Online",
+            Self::LocalOffline => "Local Offline",
+            Self::DistributedConnected => "Distribuído Conectado",
+            Self::Degraded => "Degradado (Fail-Closed)",
+            Self::Recovery => "Recuperação / Quarentena",
+        }
+    }
+
+    pub const fn allows_mutations(self) -> bool {
+        matches!(
+            self,
+            Self::LocalOnline | Self::LocalOffline | Self::DistributedConnected
+        )
+    }
+}
+
+/// Resolve deterministicamente o `OperationalProfile` em modo *fail-closed*.
+#[must_use]
+pub const fn resolve_operational_profile(
+    epistemic_status: AgiEpistemicStatus,
+    quarantine_active: bool,
+    p2p_connected: bool,
+    offline: bool,
+    degraded: bool,
+) -> OperationalProfile {
+    if quarantine_active {
+        return OperationalProfile::Recovery;
+    }
+    if !epistemic_status.is_verified() || degraded {
+        return OperationalProfile::Degraded;
+    }
+    if p2p_connected {
+        return OperationalProfile::DistributedConnected;
+    }
+    if offline {
+        return OperationalProfile::LocalOffline;
+    }
+    OperationalProfile::LocalOnline
+}
+
 /// Disciplina epistêmica `tau` e frescor *fail-closed* do estado AGI em USF P7.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -1694,6 +1768,8 @@ pub struct UsfAgiJcsExportPayload {
     pub rc4_provenance_gate: String,
     pub active_agi_subview: UsfAgiSubView,
     pub epistemic_status: AgiEpistemicStatus,
+    #[serde(default)]
+    pub operational_profile: OperationalProfile,
     pub telemetry_status: TelemetryFreshnessStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub telemetry_jcs_sha256: Option<String>,
@@ -1701,6 +1777,9 @@ pub struct UsfAgiJcsExportPayload {
     pub filtered_items_count: usize,
     pub filtered_items: Vec<AgiCatalogItemSnapshot>,
 }
+
+/// Alias canônico de snapshot TUI da camada AGI (`S8 · USF P7 Studio`).
+pub type UsfAgiTuiSnapshot = UsfAgiJcsExportPayload;
 
 /// Trait de contrato para exportação determinística RFC 8785 JCS *fail-closed* da camada AGI em `S8`.
 pub trait UsfAgiJcsExporter {
@@ -1808,6 +1887,14 @@ pub fn validate_agi_jcs_payload(payload: &UsfAgiJcsExportPayload) -> Result<(), 
             detail:
                 "estado epistêmico VERIFIED proibido quando telemetria USF P7 não está VERIFIED"
                     .to_string(),
+        });
+    }
+    if !payload.epistemic_status.is_verified() && payload.operational_profile.allows_mutations() {
+        return Err(UsfJcsExportError::InvalidCatalogIntegrity {
+            detail: format!(
+                "perfil operacional '{}' proibido quando tau != VERIFIED (exige DEGRADED ou RECOVERY)",
+                payload.operational_profile.code()
+            ),
         });
     }
     Ok(())

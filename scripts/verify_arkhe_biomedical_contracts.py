@@ -4,8 +4,9 @@
 Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem uso de
 `assert` em nenhuma verificação):
 
-1. `--check-contracts`: valida o inventário fechado dos 10 contratos normativos biomédicos
-   em `docs/contracts/ARKHE-BIOMEDICAL-*` e suas dependências somente leitura
+1. `--check-contracts`: valida o inventário fechado dos 11 contratos normativos biomédicos
+   em `docs/contracts/ARKHE-BIOMEDICAL-*` e `docs/contracts/ARKHE-DIGITAL-BIOMARKERS-*`
+   e suas dependências somente leitura
    (`AOS-PROVENANCE-001`, `AOS-AUTH-001`, `AOS-JSON-C14N-1-PROFILE` e tabela UCD 18.0.0 NFC):
    - fechamento Draft 2020-12 (`Draft202012Validator.check_schema`, `additionalProperties: false`
      recursivo e `unevaluatedProperties: false` em `ARKHE-BIOMEDICAL-COU-001.schema.json` e na
@@ -66,7 +67,7 @@ CONTRACT_ID = "ARKHE-BIOMEDICAL-CONTRACTS-v0.1"
 REPORT_SCHEMA_VERSION = "arkhe.biomedical.contracts.verifier_report.v0.1"
 JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
-# Inventário fechado dos 10 artefatos biomédicos normativos.
+# Inventário fechado dos 11 artefatos biomédicos normativos.
 AI_ARCHITECTURE_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md")
 THREAT_MODEL_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md")
 EVIDENCE_CONTRACT_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md")
@@ -74,6 +75,9 @@ EVIDENCE_POLICY_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2
 COU_SCHEMA_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
 DIGITAL_BIOMARKERS_SCHEMA_REL = Path(
     "docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json"
+)
+DIGITAL_BIOMARKERS_ARCHITECTURE_REL = Path(
+    "docs/contracts/ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md"
 )
 CANONICALIZATION_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1.json")
 REVIEW_PACKAGES_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md")
@@ -88,6 +92,7 @@ BIOMEDICAL_CONTRACT_INVENTORY: tuple[Path, ...] = (
     EVIDENCE_POLICY_REL,
     COU_SCHEMA_REL,
     DIGITAL_BIOMARKERS_SCHEMA_REL,
+    DIGITAL_BIOMARKERS_ARCHITECTURE_REL,
     CANONICALIZATION_REL,
     REVIEW_PACKAGES_REL,
     THREAT_MATRIX_REL,
@@ -135,6 +140,22 @@ EXPECTED_BIO_E_INVARIANTS: tuple[str, ...] = tuple(f"BIO-E-I{i:02d}" for i in ra
 EXPECTED_BIO_CORE_INVARIANTS: tuple[str, ...] = tuple(f"BIO-I{i:02d}" for i in range(1, 16))
 EXPECTED_BR_INVARIANTS: tuple[str, ...] = tuple(f"BR-I{i:02d}" for i in range(1, 13))
 EXPECTED_DB_INVARIANTS: tuple[str, ...] = tuple(f"DB-I{i:02d}" for i in range(1, 13))
+EXPECTED_DB_FOUR_OBJECTS: tuple[str, ...] = (
+    "SENSOR_OBSERVATION",
+    "DIGITAL_MEASURE",
+    "CANDIDATE_DIGITAL_BIOMARKER",
+    "QUALIFIED_BIOMARKER_FOR_COU",
+)
+EXPECTED_DB_DHT_PLANES: tuple[str, ...] = tuple(f"DB-P{i}" for i in range(1, 7))
+EXPECTED_DEPLOYMENT_GUIDE_REF = "ARKHE-BIOMEDICAL-SCHEMA-DEPLOYMENT-GUIDE-v0.1"
+EXPECTED_POLICY_DEPLOYMENT_LOCKS: dict[str, str] = {
+    "G7": "NOT_AUTHORIZED",
+    "DEPLOYMENT": "NOT_AUTHORIZED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+    "CLINICAL_VALIDATION": "NOT_ESTABLISHED",
+    "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
+}
 EXPECTED_B_LEVELS: tuple[str, ...] = tuple(f"B{i}" for i in range(0, 7))
 EXPECTED_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13))
 EXPECTED_SR_CODES: tuple[str, ...] = ("SR-01", "SR-02", "SR-03", "SR-04", "SR-05")
@@ -446,6 +467,7 @@ def _extract_table_first_column_codes(block: str) -> list[str]:
                 "Nível",
                 "Código",
                 "Resolução",
+                "Objeto",
                 "Plano",
                 "Fronteira",
                 "Estado",
@@ -668,7 +690,7 @@ def compute_cou_digest(payload: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Validação dos 10 contratos biomédicos em disco
+# Validação dos 11 contratos biomédicos em disco
 # ---------------------------------------------------------------------------
 
 
@@ -780,6 +802,106 @@ def validate_ai_architecture_doc(doc_text: str) -> list[Violation]:
                 Violation(
                     "AI_ARCH_DOMAIN_DRIFT",
                     f"token obrigatório ausente em BIO-ARCH-DOMAINS: {token}",
+                )
+            )
+
+    return violations
+
+
+def validate_digital_biomarkers_architecture_doc(doc_text: str) -> list[Violation]:
+    """Valida docs/contracts/ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md em modo fail-closed."""
+    violations: list[Violation] = []
+    for forbidden_redef in FORBIDDEN_REDEFINITION_TOKENS:
+        if forbidden_redef in doc_text:
+            violations.append(
+                Violation(
+                    "DB_ARCH_REDEFINITION_FORBIDDEN",
+                    "termo ou promoção proibida detectada em DIGITAL-BIOMARKERS-ARCHITECTURE: "
+                    f"{forbidden_redef!r}",
+                )
+            )
+
+    db_markers: dict[str, tuple[str, str]] = {
+        "epistemic_state": (
+            "<!-- BEGIN: BIO-DB-EPISTEMIC-STATE -->",
+            "<!-- END: BIO-DB-EPISTEMIC-STATE -->",
+        ),
+        "four_objects": (
+            "<!-- BEGIN: BIO-DB-FOUR-OBJECTS -->",
+            "<!-- END: BIO-DB-FOUR-OBJECTS -->",
+        ),
+        "dht_planes": (
+            "<!-- BEGIN: BIO-DB-DHT-PLANES -->",
+            "<!-- END: BIO-DB-DHT-PLANES -->",
+        ),
+        "invariants": (
+            "<!-- BEGIN: BIO-DB-INVARIANTS -->",
+            "<!-- END: BIO-DB-INVARIANTS -->",
+        ),
+    }
+    blocks: dict[str, str] = {}
+    for name, (begin, end) in db_markers.items():
+        try:
+            blocks[name] = _extract_delimited_block(doc_text, begin, end)
+        except BiomedicalVerifierError as exc:
+            violations.append(Violation(exc.code, exc.message))
+
+    if violations:
+        return violations
+
+    epistemic_block = blocks["epistemic_state"]
+    for lock in (
+        "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+        "SPECIFIED_DRAFT",
+        "SCHEMA_GENERATION_REMAINS_BLOCKED",
+        "BLOCKED_PENDING_APPROVAL",
+        "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "ARCHITECTURE=NOT_FROZEN",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "DEPLOYMENT=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "CLINICAL_RELEASE=NOT_AUTHORIZED",
+        "CLINICAL_VALIDATION=NOT_ESTABLISHED",
+        "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
+        "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
+        "INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION",
+        "AI_REVIEWER_PROHIBITED=TRUE",
+        "AUTHOR_SELF_REVIEW_PROHIBITED=TRUE",
+        "AUTONOMOUS_CLINICAL_DECISION=NOT_AUTHORIZED",
+        "REAL_PATIENT_PHI=NOT_AUTHORIZED",
+        "SELF_VERIFICATION=FORBIDDEN",
+        "ACTION_GATE_BYPASS=FORBIDDEN",
+        "PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN",
+        "FAIL_CLOSED_VERDICT=INDETERMINATE",
+    ):
+        if lock not in epistemic_block:
+            violations.append(
+                Violation(
+                    "EPISTEMIC_LOCK_MISSING",
+                    f"trava epistêmica obrigatória ausente em BIO-DB-EPISTEMIC-STATE: {lock}",
+                )
+            )
+    for forbidden in FORBIDDEN_PROMOTION_TOKENS:
+        if forbidden in epistemic_block:
+            violations.append(
+                Violation(
+                    "EPISTEMIC_PROMOTION_FORBIDDEN",
+                    f"promoção proibida detectada em BIO-DB-EPISTEMIC-STATE: {forbidden!r}",
+                )
+            )
+
+    for block_key, expected_seq, label in (
+        ("four_objects", EXPECTED_DB_FOUR_OBJECTS, "BIO-DB-FOUR-OBJECTS"),
+        ("dht_planes", EXPECTED_DB_DHT_PLANES, "BIO-DB-DHT-PLANES"),
+        ("invariants", EXPECTED_DB_INVARIANTS, "BIO-DB-INVARIANTS"),
+    ):
+        actual = _extract_table_first_column_codes(blocks[block_key])
+        if tuple(actual) != expected_seq:
+            violations.append(
+                Violation(
+                    "DOC_SEQUENCE_DRIFT",
+                    f"{label}: sequência divergente (esperado={expected_seq}, obtido={tuple(actual)})",
                 )
             )
 
@@ -1012,8 +1134,11 @@ def validate_evidence_contract_doc(doc_text: str) -> list[Violation]:
     return violations
 
 
-def validate_evidence_policy(policy: dict[str, Any]) -> list[Violation]:
-    """Valida ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json."""
+def validate_evidence_policy(
+    policy: dict[str, Any],
+    registry_manifest: dict[str, Any] | None = None,
+) -> list[Violation]:
+    """Valida ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json, deployment_governance e paridade DEP-I01..I08."""
     violations: list[Violation] = []
     if policy.get("policy_version") != "0.2.0":
         violations.append(
@@ -1065,6 +1190,123 @@ def validate_evidence_policy(policy: dict[str, Any]) -> list[Violation]:
                 "unlisted_decision_consequence_result deve ser POLICY_UNDEFINED",
             )
         )
+
+    dep_gov = policy.get("deployment_governance")
+    if not isinstance(dep_gov, dict):
+        violations.append(
+            Violation(
+                "POLICY_DEPLOYMENT_GOVERNANCE_MISSING",
+                "seção deployment_governance ausente ou inválida em EVIDENCE-POLICY-v0.2.json",
+            )
+        )
+        return violations
+
+    if dep_gov.get("deployment_guide_ref") != EXPECTED_DEPLOYMENT_GUIDE_REF:
+        violations.append(
+            Violation(
+                "POLICY_DEPLOYMENT_GOVERNANCE_DRIFT",
+                "deployment_governance.deployment_guide_ref esperado "
+                f"{EXPECTED_DEPLOYMENT_GUIDE_REF!r}, obtido {dep_gov.get('deployment_guide_ref')!r}",
+            )
+        )
+    if dep_gov.get("registry_manifest_ref") != REGISTRY_MANIFEST_REL.as_posix():
+        violations.append(
+            Violation(
+                "POLICY_DEPLOYMENT_GOVERNANCE_DRIFT",
+                "deployment_governance.registry_manifest_ref esperado "
+                f"{REGISTRY_MANIFEST_REL.as_posix()!r}, obtido "
+                f"{dep_gov.get('registry_manifest_ref')!r}",
+            )
+        )
+    if tuple(dep_gov.get("invariants", [])) != EXPECTED_DEP_INVARIANTS:
+        violations.append(
+            Violation(
+                "POLICY_DEP_INVARIANTS_DRIFT",
+                "deployment_governance.invariants deve declarar exatamente DEP-I01..DEP-I08",
+            )
+        )
+
+    dep_defs = dep_gov.get("invariant_definitions")
+    if not isinstance(dep_defs, dict):
+        violations.append(
+            Violation(
+                "POLICY_DEP_INVARIANTS_DRIFT",
+                "deployment_governance.invariant_definitions ausente ou inválido",
+            )
+        )
+    else:
+        if set(dep_defs.keys()) != set(EXPECTED_DEP_INVARIANTS):
+            violations.append(
+                Violation(
+                    "POLICY_DEP_INVARIANTS_DRIFT",
+                    "deployment_governance.invariant_definitions deve cobrir exatamente "
+                    "DEP-I01..DEP-I08",
+                )
+            )
+        for inv_id in EXPECTED_DEP_INVARIANTS:
+            desc = dep_defs.get(inv_id)
+            if not isinstance(desc, str) or not desc.strip():
+                violations.append(
+                    Violation(
+                        "POLICY_DEP_INVARIANTS_DRIFT",
+                        f"deployment_governance.invariant_definitions[{inv_id!r}] ausente ou vazio",
+                    )
+                )
+
+    gate_status = dep_gov.get("gate_status")
+    if not isinstance(gate_status, dict) or gate_status.get("G7") != "NOT_AUTHORIZED":
+        violations.append(
+            Violation(
+                "POLICY_DEPLOYMENT_G7_LOCK_DRIFT",
+                "deployment_governance.gate_status.G7 esperado 'NOT_AUTHORIZED', "
+                f"obtido {gate_status.get('G7') if isinstance(gate_status, dict) else gate_status!r}",
+            )
+        )
+
+    auth_locks = dep_gov.get("authorization_locks")
+    if not isinstance(auth_locks, dict):
+        violations.append(
+            Violation(
+                "POLICY_DEPLOYMENT_LOCK_DRIFT",
+                "deployment_governance.authorization_locks ausente ou inválido",
+            )
+        )
+    else:
+        for lock_key, expected_val in EXPECTED_POLICY_DEPLOYMENT_LOCKS.items():
+            actual_val = auth_locks.get(lock_key)
+            if actual_val != expected_val:
+                code = (
+                    "POLICY_DEPLOYMENT_G7_LOCK_DRIFT"
+                    if lock_key == "G7"
+                    else "POLICY_DEPLOYMENT_LOCK_DRIFT"
+                )
+                violations.append(
+                    Violation(
+                        code,
+                        f"deployment_governance.authorization_locks.{lock_key} esperado "
+                        f"{expected_val!r}, obtido {actual_val!r}",
+                    )
+                )
+
+    if registry_manifest is not None and isinstance(dep_defs, dict):
+        manifest_invs = registry_manifest.get("invariants", [])
+        manifest_dep_map = {
+            item.get("id"): item.get("description")
+            for item in manifest_invs
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+        for inv_id in EXPECTED_DEP_INVARIANTS:
+            policy_desc = dep_defs.get(inv_id)
+            manifest_desc = manifest_dep_map.get(inv_id)
+            if policy_desc != manifest_desc:
+                violations.append(
+                    Violation(
+                        "POLICY_DEP_PARITY_DRIFT",
+                        f"definição de {inv_id} em EVIDENCE-POLICY-v0.2.json diverge do SSOT "
+                        "em SCHEMA-REGISTRY-MANIFEST-v0.1.json",
+                    )
+                )
+
     return violations
 
 
@@ -1724,9 +1966,12 @@ def validate_registry_manifest(
 
     contracts_dir = repo_root / "docs" / "contracts"
     discovered_paths = sorted(
-        p.relative_to(repo_root).as_posix()
-        for p in contracts_dir.glob("ARKHE-BIOMEDICAL-*")
-        if p.is_file() and p.name != REGISTRY_MANIFEST_REL.name
+        {
+            p.relative_to(repo_root).as_posix()
+            for pattern in ("ARKHE-BIOMEDICAL-*", "ARKHE-DIGITAL-BIOMARKERS-*")
+            for p in contracts_dir.glob(pattern)
+            if p.is_file() and p.name != REGISTRY_MANIFEST_REL.name
+        }
     )
 
     listed_paths: list[str] = []
@@ -2177,6 +2422,7 @@ def run_self_test(
     evidence_doc_text: str,
     *,
     ai_arch_doc_text: str | None = None,
+    db_arch_doc_text: str | None = None,
     threat_model_doc_text: str | None = None,
     registry_manifest: dict[str, Any] | None = None,
     threat_matrix: dict[str, Any] | None = None,
@@ -2474,6 +2720,46 @@ def run_self_test(
             else f"esperado DB_SEMANTIC_ERROR_CODES_DRIFT, obtido {db_codes}",
         )
 
+    # Caso negativo: adulteração de ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md
+    if db_arch_doc_text is not None:
+        tampered_db_arch = db_arch_doc_text.replace(
+            "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED", 1
+        )
+        db_arch_codes = [
+            e.code for e in validate_digital_biomarkers_architecture_doc(tampered_db_arch)
+        ]
+        db_arch_ok = tampered_db_arch != db_arch_doc_text and (
+            "EPISTEMIC_PROMOTION_FORBIDDEN" in db_arch_codes
+            or "EPISTEMIC_LOCK_MISSING" in db_arch_codes
+        )
+        record_case(
+            "negative_digital_biomarkers_arch_doc_deployment_authorized_rejected",
+            db_arch_ok,
+            "rejeitado fail-closed" if db_arch_ok else f"não rejeitado: {db_arch_codes}",
+        )
+
+    # Caso negativo: permutação DEP-I03/I06/I07 e promoção G7 em EVIDENCE-POLICY-v0.2.json
+    if registry_manifest is not None:
+        tampered_policy = copy.deepcopy(policy)
+        dep_defs = tampered_policy["deployment_governance"]["invariant_definitions"]
+        dep_defs["DEP-I03"], dep_defs["DEP-I06"] = dep_defs["DEP-I06"], dep_defs["DEP-I03"]
+        tampered_policy["deployment_governance"]["gate_status"]["G7"] = "AUTHORIZED"
+        pol_codes = [
+            e.code
+            for e in validate_evidence_policy(tampered_policy, registry_manifest=registry_manifest)
+        ]
+        pol_ok = (
+            "POLICY_DEP_PARITY_DRIFT" in pol_codes
+            and "POLICY_DEPLOYMENT_G7_LOCK_DRIFT" in pol_codes
+        )
+        record_case(
+            "negative_evidence_policy_dep_parity_and_g7_drift_rejected",
+            pol_ok,
+            "rejeitado com POLICY_DEP_PARITY_DRIFT e POLICY_DEPLOYMENT_G7_LOCK_DRIFT"
+            if pol_ok
+            else f"esperado POLICY_DEP_PARITY_DRIFT + POLICY_DEPLOYMENT_G7_LOCK_DRIFT, obtido {pol_codes}",
+        )
+
     passed_count = sum(1 for item in case_results if item["passed"])
     summary = {
         "cases": case_results,
@@ -2505,7 +2791,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--check-contracts",
         action="store_true",
-        help="Valida os 10 contratos biomédicos em docs/contracts/ARKHE-BIOMEDICAL-*.",
+        help=(
+            "Valida os 11 contratos biomédicos em docs/contracts/ARKHE-BIOMEDICAL-* "
+            "e docs/contracts/ARKHE-DIGITAL-BIOMARKERS-*."
+        ),
     )
     parser.add_argument(
         "--cou-record",
@@ -2593,6 +2882,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             {"path": DIGITAL_BIOMARKERS_SCHEMA_REL.as_posix(), "sha256": db_schema_sha}
         )
 
+        db_arch_doc_text, db_arch_doc_sha = _load_text_file(
+            repo_root / DIGITAL_BIOMARKERS_ARCHITECTURE_REL
+        )
+        artifacts_meta.append(
+            {
+                "path": DIGITAL_BIOMARKERS_ARCHITECTURE_REL.as_posix(),
+                "sha256": db_arch_doc_sha,
+            }
+        )
+
         c14n_contract, c14n_sha = _load_strict_json_file(repo_root / CANONICALIZATION_REL)
         artifacts_meta.append({"path": CANONICALIZATION_REL.as_posix(), "sha256": c14n_sha})
 
@@ -2612,15 +2911,22 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         cou_validator = build_cou_l1_validator(cou_schema, provenance_schema, auth_schema)
 
-        # Executa todas as verificações dos 10 contratos biomédicos e do manifesto imutável
+        # Executa todas as verificações dos 11 contratos biomédicos e do manifesto imutável
         check_groups: tuple[tuple[str, list[Violation]], ...] = (
             ("ai_architecture_doc", validate_ai_architecture_doc(ai_arch_doc_text)),
+            (
+                "digital_biomarkers_architecture_doc",
+                validate_digital_biomarkers_architecture_doc(db_arch_doc_text),
+            ),
             (
                 "threat_model_doc",
                 validate_threat_model_doc(threat_model_doc_text, threat_matrix, threat_fixtures),
             ),
             ("evidence_contract_doc", validate_evidence_contract_doc(evidence_doc_text)),
-            ("evidence_policy_v0_2", validate_evidence_policy(policy)),
+            (
+                "evidence_policy_v0_2",
+                validate_evidence_policy(policy, registry_manifest=registry_manifest),
+            ),
             ("cou_schema_v0_2", validate_cou_schema(cou_schema, provenance_schema, auth_schema)),
             ("digital_biomarkers_schema", validate_digital_biomarkers_schema(db_schema)),
             (
@@ -2666,6 +2972,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 policy,
                 evidence_doc_text,
                 ai_arch_doc_text=ai_arch_doc_text,
+                db_arch_doc_text=db_arch_doc_text,
                 threat_model_doc_text=threat_model_doc_text,
                 registry_manifest=registry_manifest,
                 threat_matrix=threat_matrix,

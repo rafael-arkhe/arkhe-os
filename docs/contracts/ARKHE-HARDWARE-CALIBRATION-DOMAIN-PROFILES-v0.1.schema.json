@@ -52,7 +52,8 @@
           "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
           "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
           "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
-          "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
+          "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+          "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL"
         ],
         "mandatory_domain_controls": [
           "marginalized_info_gating_enforced",
@@ -122,7 +123,8 @@
           "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
           "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
           "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
-          "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
+          "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+          "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL"
         ],
         "mandatory_domain_controls": [
           "marginalized_info_gating_enforced",
@@ -233,6 +235,13 @@
         "h4_plus_eligible": false,
         "required_control": "rtl_synthesis_timing_and_post_silicon_metrology_verified",
         "non_equivalence_chain": "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6",
+        "distinct_verification_stages": [
+          "RTL_LINTED_OR_SIMULATED",
+          "SYNTHESIS_TIMING_CLEAN",
+          "POST_SILICON_VERIFIED"
+        ],
+        "bench_hardware_lock": "ESP32-S31",
+        "bench_hardware_lock_classification": "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL",
         "description": "Portão setorial RTL/Post-Silicon (H01/H04): impõe a cadeia de não-equivalência RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6, bloqueia promoção automática de lint/simulação RTL ou síntese para H4–H6 e exige validação pós-silício e metrologia independente acreditada ISO/IEC 17025 (separando dev-kit de bancada ESP32-S31 de qualificação industrial/H4)."
       }
     },
@@ -461,6 +470,22 @@
           ],
           "non_equivalence_chain": "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6",
           "description": "Lint/simulação RTL ou síntese com timing limpo sem verificação pós-silício e metrologia física acreditada (RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6); bloqueada para promoção H3–H6 sem silício físico qualificado (dev-kit ESP32-S31 != qualificação industrial/H4)."
+        },
+        {
+          "classification": "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL",
+          "sectoral_gate_id": "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+          "hardware_bench": "ESP32-S31",
+          "source_reference": "Bench Lock ESP32-S31 (bancada SoC/MCU ESP32-S31 sem qualificação pós-silício e metrológica ISO/IEC 17025)",
+          "affected_domains": [
+            "H01",
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "rtl_synthesis_timing_and_post_silicon_metrology_verified"
+          ],
+          "description": "Trava de bancada ESP32-S31: protótipo de bancada ou kit de avaliação ESP32-S31 sem verificação pós-silício completa nem certificação metrológica independente acreditada ISO/IEC 17025; limitado a H3_LAB_PROTOTYPE e bloqueado para promoção H4–H6."
         }
       ]
     },
@@ -553,7 +578,15 @@
         {
           "classification": "SEDLAKOVA_2026",
           "citation": "Sedlakova et al., Bioengineering 2026, 13(11), 1291",
-          "description": "Referência de literatura Sedlakova 2026 (Bioengineering 2026, 13(11), 1291) sem certificação metrológica independente acreditada ISO/IEC 17025 (bloqueada para promoção H4–H6).",
+          "source_reference": "Sedláková et al., Bioengineering 2026, 13(11), 1291 (doi:10.3390/bioengineering13111291)",
+          "doi": "10.3390/bioengineering13111291",
+          "failure_modes": [
+            "OUTSIDE_CO2_INCUBATOR_NO_THERMAL_PH_HEPES_CONTROL",
+            "UNDOCUMENTED_CELL_PASSAGE_AND_SMALL_REPLICATES_N2_N3",
+            "MTT_METABOLIC_ACTIVITY_CONFLATED_WITH_VIABILITY",
+            "NO_DIRECT_PHYSICAL_STIMULUS_CHARACTERIZATION"
+          ],
+          "description": "Referência de literatura Sedláková et al. (Bioengineering 2026, 13(11), 1291, doi:10.3390/bioengineering13111291): piloto in vitro fora de incubadora CO2 sem controle térmico/pH (HEPES), passagem celular não documentada, n=2–3 réplicas e sem caracterização física direta do estímulo nem certificação metrológica independente acreditada ISO/IEC 17025 (bloqueada para promoção H4–H6).",
           "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         },
@@ -563,14 +596,42 @@
             "AGORA_POPESCU_2027"
           ],
           "citation": "Popescu & Stanescu, Sensors 2027, 27(1), 43, doi:10.3390/s0004750511",
-          "description": "Referência AGORA SDR-MCP (Popescu & Stanescu, Sensors 2027, 27(1), 43, doi:10.3390/s0004750511): protótipo laboratorial de SDR sobre HackRF One com trava passiva ALLOW_TX=False, sem certificação metrológica independente acreditada ISO/IEC 17025 (teto H3_LAB_PROTOTYPE; bloqueada para promoção H4–H6).",
+          "source_reference": "Popescu & Stanescu, Sensors 2027, 27(1), 43 (doi:10.3390/s0004750511)",
+          "doi": "10.3390/s0004750511",
+          "hardware_bench": "HackRF One",
+          "mcp_transport": "SDR_PASSIVE_VIA_MCP",
+          "allow_tx": false,
+          "iso_iec_17025_eligible": false,
+          "failure_modes": [
+            "SDR_PASSIVE_RECEIVE_ONLY_ALLOW_TX_FALSE",
+            "UNACCREDITED_BENCH_RF_NO_ISO_IEC_17025",
+            "NO_SI_TRACEABLE_UNCERTAINTY_BUDGET"
+          ],
+          "description": "Referência AGORA SDR-MCP (Popescu & Stanescu, Sensors 2027, 27(1), 43, doi:10.3390/s0004750511): protótipo laboratorial de SDR passiva sobre HackRF One via MCP com trava passiva ALLOW_TX=False, sem certificação metrológica independente acreditada ISO/IEC 17025 (teto H3_LAB_PROTOTYPE; bloqueada para promoção H4–H6).",
           "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         },
         {
           "classification": "SENSORS_2027",
           "citation": "Sensors 2027, 27(1) — DSSAD K-City (art. 42) & AIS (art. 5)",
-          "description": "Referência de literatura Sensors 2027, 27(1) abrangendo DSSAD K-City (art. 42), AIS (art. 5) e sensores/vestíveis exploratórios sem certificação metrológica independente acreditada ISO/IEC 17025 (bloqueada para promoção H4–H6).",
+          "source_reference": "Sensors 2027, 27(1), artigos 220, 216, 33, 37, 41, 44, 45, 27 (doi:10.3390/s27010220; doi:10.3390/s27010216; doi:10.3390/s27010033)",
+          "doi": "10.3390/s27010220",
+          "dois": [
+            "10.3390/s27010220",
+            "10.3390/s27010216",
+            "10.3390/s27010033",
+            "10.3390/s27010037",
+            "10.3390/s27010041",
+            "10.3390/s27010044",
+            "10.3390/s27010045",
+            "10.3390/s27010027"
+          ],
+          "failure_modes": [
+            "CROSS_DEVICE_CALIBRATION_ABSENT",
+            "MOTION_AND_SWEAT_ARTIFACT_UNMITIGATED",
+            "NO_PROSPECTIVE_OR_ISO_IEC_17025_VALIDATION"
+          ],
+          "description": "Referência de literatura Sensors 2027, 27(1) abrangendo DSSAD K-City (art. 42), AIS (art. 5) e sensores/vestíveis exploratórios (doi:10.3390/s27010220, doi:10.3390/s27010216, doi:10.3390/s27010033) sem certificação metrológica independente acreditada ISO/IEC 17025 (bloqueada para promoção H4–H6).",
           "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         }
@@ -1133,7 +1194,8 @@
               "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
               "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
               "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
-              "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
+              "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+              "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL"
             ]
           }
         },
@@ -1329,6 +1391,7 @@
         "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
         "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
         "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+        "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL",
         "ACCREDITED_PHYSICAL_MEASUREMENT",
         "INDEPENDENT_METROLOGY_REPORT",
         "PILOT_LOT_QUALIFICATION_DATA",

@@ -564,6 +564,19 @@ class TestAgiGoF0Check(unittest.TestCase):
         self.assertEqual(summary["go_files"], [])
         self.assertFalse(summary["go_runtime_files_permitted"])
         self.assertEqual(set(summary["blockers"].keys()), set(verifier.AGI_GO_F0_BLOCKERS))
+        self.assertEqual(summary["all_blockers_expected"], 18)
+        self.assertEqual(summary["all_blockers_count"], 18)
+        self.assertEqual(summary["epistemic_ladder_count"], 6)
+        self.assertEqual(summary["verified_invariants_count"], 12)
+        self.assertEqual(summary["verified_threats_count"], 20)
+        self.assertEqual(summary["verified_logical_contracts_count"], 18)
+        self.assertEqual(summary["aaca_mapping_mode"], "READ_ONLY")
+        self.assertEqual(summary["aaca_target_loop_id"], "u9d5cRrs1Gw")
+        self.assertGreater(summary["resolved_immutable_refs_count"], 0)
+
+        # Garante que verify_aos_homologation_package.py permanece sem importação em verify_agi_go_f0_readiness.py.
+        script_source = SCRIPT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("verify_agi_go_f0_readiness", script_source)
 
         for rel_path, digest in summary["artifact_sha256"].items():
             expected_sha = (
@@ -658,6 +671,198 @@ class TestAgiGoF0Check(unittest.TestCase):
         self.assertEqual(proc_conflict.returncode, 1)
         codes_conflict = {item["code"] for item in json.loads(proc_conflict.stdout)["violations"]}
         self.assertIn("CLI_ARGUMENT_CONFLICT", codes_conflict)
+
+    def test_check_agi_go_f0_negative_rejects_b06_to_b18_premature_promotion_and_inventory_drift(
+        self,
+    ) -> None:
+        # 1. Promoção prematura de AGI-GO-B06 para CLOSED_VERIFIED.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+            matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+            for entry in matrix_doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B06":
+                    entry["status"] = "CLOSED_VERIFIED"
+                    break
+            matrix_file.write_text(json.dumps(matrix_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            codes = {item["code"] for item in payload["violations"]}
+            self.assertIn("AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED", codes)
+
+        # 2. Adulteração de evidence_status/evidence_ref em AGI-GO-B18.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+            matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+            for entry in matrix_doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B18":
+                    entry["evidence_status"] = "COLLECTED"
+                    entry["evidence_ref"] = "evidence/agi-go/premature.json"
+                    break
+            matrix_file.write_text(json.dumps(matrix_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            codes = {item["code"] for item in json.loads(proc.stdout)["violations"]}
+            self.assertIn("AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED", codes)
+
+        # 3. Remoção de AGI-GO-B06 e inclusão de bloqueio extra AGI-GO-B19.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+            matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+            extra = dict(matrix_doc["blockers"][-1])
+            extra["id"] = "AGI-GO-B19"
+            matrix_doc["blockers"] = [
+                entry for entry in matrix_doc["blockers"] if entry.get("id") != "AGI-GO-B06"
+            ]
+            matrix_doc["blockers"].append(extra)
+            matrix_file.write_text(json.dumps(matrix_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            codes = {item["code"] for item in json.loads(proc.stdout)["violations"]}
+            self.assertIn("AGI_GO_F0_BLOCKER_MISSING", codes)
+            self.assertIn("AGI_GO_F0_BLOCKER_INVALID", codes)
+
+    def test_check_agi_go_f0_negative_rejects_additional_epistemic_locks_tampering(self) -> None:
+        mutations = (
+            ("freeze", "AUTHORIZED"),
+            ("code_gen", "AUTHORIZED"),
+            ("homologation", "ESTABLISHED"),
+            ("tests", "PASSED"),
+            ("go_runtime_files_permitted", 0),
+        )
+        for lock_key, tampered_value in mutations:
+            with self.subTest(lock_key=lock_key):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_root = Path(tmp_dir)
+                    _materialize_agi_go_f0_fixture_repo(tmp_root)
+                    matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+                    matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+                    matrix_doc["epistemic_locks"][lock_key] = tampered_value
+                    matrix_file.write_text(json.dumps(matrix_doc, indent=2), encoding="utf-8")
+
+                    proc = _run_cli_optimized(
+                        "--repo-root", str(tmp_root), "--check-agi-go-f0", "--json"
+                    )
+                    self.assertEqual(proc.returncode, 1)
+                    payload = json.loads(proc.stdout)
+                    self.assertFalse(payload["passed"])
+                    codes = {item["code"] for item in payload["violations"]}
+                    self.assertIn("AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED", codes)
+
+    def test_check_agi_go_f0_negative_rejects_epistemic_label_enum_drift(self) -> None:
+        # 1. Drift no rótulo SPECIFIED -> SPECIFIED_DRAFT.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            schema_file = tmp_root / verifier.AGI_GO_EVIDENCE_REPLAY_SCHEMA_REL
+            schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+            schema_doc["properties"]["epistemic_label"]["enum"] = [
+                "SPECIFIED_DRAFT" if item == "SPECIFIED" else item
+                for item in schema_doc["properties"]["epistemic_label"]["enum"]
+            ]
+            schema_file.write_text(json.dumps(schema_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            codes = {item["code"] for item in payload["violations"]}
+            self.assertIn("AGI_GO_F0_EPISTEMIC_LADDER_PARITY_VIOLATION", codes)
+
+        # 2. Mistura de vocabulário AACA (HOMOLOGATED) em properties.epistemic_label.enum.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            schema_file = tmp_root / verifier.AGI_GO_EVIDENCE_REPLAY_SCHEMA_REL
+            schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+            schema_doc["properties"]["epistemic_label"]["enum"].append("HOMOLOGATED")
+            schema_file.write_text(json.dumps(schema_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            codes = {item["code"] for item in json.loads(proc.stdout)["violations"]}
+            self.assertIn("AGI_GO_F0_EPISTEMIC_LADDER_PARITY_VIOLATION", codes)
+
+    def test_check_agi_go_f0_negative_rejects_aaca_epistemic_mapping_violation(self) -> None:
+        # 1. Auto-homologação habilitada, mode READ_WRITE e target_loop_id adulterado.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            schema_file = tmp_root / verifier.AGI_GO_EVIDENCE_REPLAY_SCHEMA_REL
+            schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+            mapping = schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]
+            mapping["auto_homologation_allowed"] = True
+            mapping["mode"] = "READ_WRITE"
+            mapping["target_loop_id"] = "tamperedLoopId"
+            schema_file.write_text(json.dumps(schema_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            codes = {item["code"] for item in payload["violations"]}
+            self.assertIn("AGI_GO_F0_AACA_MAPPING_VIOLATION", codes)
+
+        # 2. Ausência do bloco x-aos-contract.aaca_epistemic_mapping.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            schema_file = tmp_root / verifier.AGI_GO_EVIDENCE_REPLAY_SCHEMA_REL
+            schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+            del schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]
+            schema_file.write_text(json.dumps(schema_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            codes = {item["code"] for item in json.loads(proc.stdout)["violations"]}
+            self.assertIn("AGI_GO_F0_AACA_MAPPING_VIOLATION", codes)
+
+    def test_check_agi_go_f0_negative_rejects_adversarial_matrix_semantic_drift(self) -> None:
+        # 1. Adulteração de epistemic_ladder, invariants, threats e logical_message_contracts.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+            matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+            matrix_doc["epistemic_ladder"] = list(reversed(matrix_doc["epistemic_ladder"]))
+            matrix_doc["invariants"] = matrix_doc["invariants"][:-1]
+            matrix_doc["threats"] = matrix_doc["threats"][:-1]
+            matrix_doc["logical_message_contracts"] = matrix_doc["logical_message_contracts"][:-1]
+            matrix_file.write_text(json.dumps(matrix_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            codes = {item["code"] for item in payload["violations"]}
+            self.assertIn("AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION", codes)
+
+        # 2. Referência imutável AOS não resolvida em disco.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            schema_file = tmp_root / verifier.AGI_GO_F0_SCHEMAS[0]
+            schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+            first_key = next(iter(schema_doc["x-aos-contract"]["immutable_contract_refs"]))
+            schema_doc["x-aos-contract"]["immutable_contract_refs"][first_key] = (
+                "https://arkhe.computer/schemas/aos/v1/AOS-NONEXISTENT-999.schema.json"
+            )
+            schema_file.write_text(json.dumps(schema_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            codes = {item["code"] for item in json.loads(proc.stdout)["violations"]}
+            self.assertIn("AGI_GO_F0_IMMUTABLE_REF_UNRESOLVED", codes)
 
 
 def test_rejects_ed25519_only_homologation_report_post_2028_cutoff(tmp_path: Path) -> None:

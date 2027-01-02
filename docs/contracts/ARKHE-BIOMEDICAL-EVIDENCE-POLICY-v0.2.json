@@ -139,16 +139,6 @@
       "DEP-I07",
       "DEP-I08"
     ],
-    "invariant_definitions": {
-      "DEP-I01": "Todo schema biomédico fixa \"$schema\": \"https://json-schema.org/draft/2020-12/schema\" e URI $id versionada imutável; qualquer mudança em enum, required, condicionais ou $defs exige novo artefato versionado.",
-      "DEP-I02": "Toda referência $ref deve ser resolvida exclusivamente contra schemas locais/registrados fixados por versão; busca remota silenciosa é proibida.",
-      "DEP-I03": "Manifesto e estado de aprovação consolidam caminhos relativos, $id e hashes sha256: reais verificados contra o disco sem reivindicar autoridade clínica.",
-      "DEP-I04": "Validação estrutural reproduzida em Python jsonschema (Draft202012Validator) e JS/TS Ajv 8 (Ajv2020), cobrindo unevaluatedProperties, $ref, if/then, contains e formats.",
-      "DEP-I05": "Correspondência lexical ^sha256:[0-9a-f]{64}$ jamais equivale a INTEGRITY_VERIFIED; digests devem ser recalculados sobre bytes canonicalizados sob o perfil C14N congelado.",
-      "DEP-I06": "Impor execução sequencial estrita entre L1 (Estrutural), L2 (Policy/DNP), L3 (Semântica Externa) e L4 (Criptográfica/Proveniência), bloqueando camadas seguintes em STRUCTURAL_REJECTED.",
-      "DEP-I07": "Rejeitar datas gregorianas impossíveis (EX-I03) e impor os 3 códigos semânticos normativos de denominadores do Bias Audit (DENOMINATOR_RECONCILIATION_FAILED, DENOMINATOR_DEFINITION_AMBIGUOUS, UNIT_OF_ANALYSIS_UNRESOLVED).",
-      "DEP-I08": "Preservar G7=NOT_AUTHORIZED, DEPLOYMENT=NOT_AUTHORIZED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED e SCHEMA_GENERATION=BLOCKED_PENDING_APPROVAL até aprovação humana explícita."
-    },
     "gate_status": {
       "G7": "NOT_AUTHORIZED"
     },

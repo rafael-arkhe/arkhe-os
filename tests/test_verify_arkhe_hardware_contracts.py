@@ -94,7 +94,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
-        self.assertGreaterEqual(summary["cases_total"], 22)
+        self.assertGreaterEqual(summary["cases_total"], 23)
 
         cases_by_name = {entry["case"]: entry for entry in summary["cases"]}
         for sectoral_case in (
@@ -103,6 +103,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             "sectoral_gate_sg03_sic_gan_igbt_800vdc_relaxation",
             "sectoral_gate_sg04_space_radhard_tvac_drift",
             "sectoral_gate_sg05_rtl_post_silicon_relaxation",
+            "sectoral_gate_sg05_esp32_s31_bench_lock_relaxation",
         ):
             self.assertIn(sectoral_case, cases_by_name)
             self.assertTrue(cases_by_name[sectoral_case]["rejected_fail_closed"])
@@ -236,6 +237,49 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertTrue(legacy_ok.allowed)
         self.assertEqual(legacy_ok.verdict, "ALLOW_LEGACY_VERIFY_ONLY")
         self.assertIsNone(legacy_ok.rejection_code)
+
+    def test_pqc_timestamp_rejects_trailing_newline_fail_closed(self) -> None:
+        for malformed_ts in (
+            "2028-01-01T00:00:00.000000000Z\n",
+            "2027-12-31T23:59:59.999999999Z\n",
+            "2028-01-01T00:00:00Z\r\n",
+            "\n2028-01-01T00:00:00.000000000Z",
+        ):
+            self.assertIsNone(verifier._parse_strict_rfc3339_utc_ns(malformed_ts))
+            decision = verifier.evaluate_hardware_signature_pqc_policy(
+                "HYBRID_ED25519_ML_DSA_65",
+                malformed_ts,
+                operation="sign",
+                usage_mode="standard",
+            )
+            self.assertFalse(decision.allowed)
+            self.assertEqual(decision.verdict, "REJECT_FAIL_CLOSED")
+            self.assertEqual(decision.rejection_code, verifier.VIOLATION_PQC_INVALID_TIMESTAMP)
+
+    def test_parse_strict_rfc3339_utc_ns_rejects_trailing_newlines_and_non_ascii_digits(
+        self,
+    ) -> None:
+        self.assertIsNotNone(verifier._parse_strict_rfc3339_utc_ns("2027-01-02T12:00:00Z"))
+        self.assertIsNotNone(
+            verifier._parse_strict_rfc3339_utc_ns("2027-01-02T12:00:00.123456789Z")
+        )
+
+        self.assertIsNone(verifier._parse_strict_rfc3339_utc_ns("2027-01-02T12:00:00Z\n"))
+        self.assertIsNone(verifier._parse_strict_rfc3339_utc_ns("2027-01-02T12:00:00Z\r\n"))
+        self.assertIsNone(verifier._parse_strict_rfc3339_utc_ns("٢٠٢٧-٠١-٠٢T١٢:٠٠:٠٠Z"))
+        self.assertIsNone(
+            verifier._parse_strict_rfc3339_utc_ns("２０２７-０１-０２T１２:００:００Z")
+        )
+
+        rejected = verifier.evaluate_hardware_signature_pqc_policy(
+            "HYBRID_ED25519_ML_DSA_65",
+            "2027-01-02T12:00:00Z\n",
+            operation="sign",
+            usage_mode="standard",
+        )
+        self.assertFalse(rejected.allowed)
+        self.assertEqual(rejected.verdict, "REJECT_FAIL_CLOSED")
+        self.assertEqual(rejected.rejection_code, verifier.VIOLATION_PQC_INVALID_TIMESTAMP)
 
     def test_adv_sa_14_fc10_blocks_local_aer_ideal_and_tau_inconclusive_with_freeze_gate(
         self,

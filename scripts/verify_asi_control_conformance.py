@@ -34,6 +34,7 @@ import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,26 @@ ENVELOPE_KIND = "ConformanceResult"
 CANONICAL_SUBSTRATE = "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"
 JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 DEFAULT_SCHEMA_REL = Path("docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json")
+DEFAULT_MATRIX_REL = Path("docs/contracts/asi-reconciliation-matrix-v0.1.json")
+DEFAULT_PQC_POLICY_SCHEMA_REL = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
+DEFAULT_ASFC_SCHEMA_REL = Path(
+    "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+)
+DEFAULT_PQC_SCHEMA_REL = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
+
+PQC_TRANSITION_POLICY_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
+PQC_TRANSITION_POLICY_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+)
+PQC_SIGNATURE_PROFILES: tuple[str, ...] = (
+    "ED25519",
+    "HYBRID_ED25519_ML_DSA_65",
+    "ML_DSA_65",
+)
+PQC_POST_CUTOFF_TARGET_PROFILES: tuple[str, ...] = (
+    "HYBRID_ED25519_ML_DSA_65",
+    "ML_DSA_65",
+)
 
 EPISTEMIC_CEILING = "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
 ALLOWED_VERDICTS: frozenset[str] = frozenset(
@@ -63,6 +84,68 @@ CANONICAL_COSE_FORMAT = "COSE_Sign1"
 CANONICAL_ALGORITHM = "Ed25519"
 CANONICAL_COSE_ALG_ID = -8
 CANONICAL_EXTERNAL_AAD = "ARKHE-AOS-ASI-CONFORMANCE-v0.1"
+
+PQC_POLICY_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
+PQC_SCHEMA_ID = "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+PQC_CUTOFF_DATE_STR = "2028-01-01"
+PQC_CUTOFF_DATE = date(2028, 1, 1)
+PQC_ED25519_DEPRECATED_UNTIL = "2027-12-31"
+PQC_ED25519_POST_CUTOFF_REJECTION_CODE = "ED25519_SIGN_DISALLOWED_POST_2028"
+PQC_ALLOWED_POST_CUTOFF_PROFILES: tuple[str, ...] = (
+    "HYBRID_ED25519_ML_DSA_65",
+    "ML_DSA_65",
+)
+ALLOWED_SIGNATURE_PROFILES: tuple[str, ...] = (
+    "ED25519",
+    "HYBRID_ED25519_ML_DSA_65",
+    "ML_DSA_65",
+)
+ALLOWED_SIGNATURE_ALGORITHMS: tuple[str, ...] = (
+    "Ed25519",
+    "Ed25519 + ML-DSA-65",
+    "ML-DSA-65",
+)
+ALLOWED_COSE_ALG_IDS: tuple[int, ...] = (-8, -49)
+SIGNATURE_PROFILE_SPECS: dict[str, tuple[str, tuple[int, ...]]] = {
+    "ED25519": ("Ed25519", (-8,)),
+    "HYBRID_ED25519_ML_DSA_65": ("Ed25519 + ML-DSA-65", (-8, -49)),
+    "ML_DSA_65": ("ML-DSA-65", (-49,)),
+}
+
+ASFC_CONTRACT_ID = "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1"
+ASFC_SHORT_ID = "ASFC-v0.1"
+ASFC_DELTA_ID = "RA-01.2"
+ASFC_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/aos/v0.1/"
+    "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+)
+ASFC_BOUND_MODULES: tuple[str, ...] = ("M02", "M06", "M08", "M09")
+ASFC_REQUIRED_CONSTRUCTS: tuple[str, ...] = (
+    "AUTHORITY_STATE_MACHINE",
+    "ExecutionFence",
+    "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+)
+ASFC_SNAPSHOT_ONLY_REJECTION = "REVOCATION_COVERAGE_NOT_ESTABLISHED"
+ASFC_MODULE_REQUIRED_CONSTRUCTS: dict[str, tuple[str, ...]] = {
+    "M02": (
+        "AUTHORITY_STATE_MACHINE",
+        "SNAPSHOT_ONLY => REVOCATION_COVERAGE_NOT_ESTABLISHED",
+    ),
+    "M06": (
+        "AUTHORITY_STATE_MACHINE",
+        "ExecutionFence",
+    ),
+    "M08": (
+        "SNAPSHOT_ONLY => REVOCATION_COVERAGE_NOT_ESTABLISHED",
+        "ExecutionFence",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+    ),
+    "M09": (
+        "ExecutionFence",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+    ),
+}
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 VERIFIER_PLANE = "P9"
 GOVERNANCE_LOOP_REF = "NvFGKO7LV4A"
@@ -207,9 +290,8 @@ def _check_all_object_nodes_closed(
 ) -> None:
     if isinstance(node, dict):
         if node.get("type") == "object" or "properties" in node:
-            if pointer not in {"/if", "/then", "/else"} and not pointer.startswith(
-                ("/if/", "/then/", "/else/")
-            ):
+            pointer_segments = pointer.split("/")
+            if not any(seg in {"if", "then", "else"} for seg in pointer_segments):
                 if node.get("additionalProperties") is not False:
                     violations.append(
                         Violation(
@@ -225,6 +307,288 @@ def _check_all_object_nodes_closed(
     elif isinstance(node, list):
         for idx, item in enumerate(node):
             _check_all_object_nodes_closed(item, f"{pointer}/{idx}", violations)
+
+
+def _validate_readonly_reference_objects(
+    refs: Any,
+    label: str,
+    violations: list[Violation],
+) -> None:
+    if not isinstance(refs, dict):
+        violations.append(
+            Violation("B-ASI-06", f"{label}.read_only_contract_references ausente ou inválido")
+        )
+        return
+
+    asfc_ref = refs.get("asfc_v0_1")
+    if not isinstance(asfc_ref, dict):
+        violations.append(
+            Violation(
+                "B-ASI-06",
+                f"{label}.read_only_contract_references.asfc_v0_1 ausente ou inválido",
+            )
+        )
+    else:
+        expected_asfc_scalars = {
+            "contract_id": ASFC_CONTRACT_ID,
+            "short_id": ASFC_SHORT_ID,
+            "delta_id": ASFC_DELTA_ID,
+            "schema_path": DEFAULT_ASFC_SCHEMA_REL.as_posix(),
+            "schema_id": ASFC_SCHEMA_ID,
+            "access_mode": "READ_ONLY",
+            "relation": "READ_ONLY_REFERENCE",
+            "gate_g0_mutation_allowed": False,
+            "epistemic_status": "SPECIFIED_DRAFT",
+            "implementation_status": "NOT_AUTHORIZED",
+            "freeze_status": "NOT_AUTHORIZED",
+        }
+        for field, expected_val in expected_asfc_scalars.items():
+            if asfc_ref.get(field) != expected_val:
+                violations.append(
+                    Violation(
+                        "B-ASI-06",
+                        f"drift em {label}.read_only_contract_references.asfc_v0_1.{field}: "
+                        f"esperado {expected_val!r}, obtido {asfc_ref.get(field)!r}",
+                    )
+                )
+        bound_mods = asfc_ref.get("bound_modules")
+        if not isinstance(bound_mods, list) or tuple(bound_mods) != ASFC_BOUND_MODULES:
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    f"drift em {label}.read_only_contract_references.asfc_v0_1.bound_modules: "
+                    f"esperado {list(ASFC_BOUND_MODULES)!r}, obtido {bound_mods!r}",
+                )
+            )
+        req_constructs = asfc_ref.get("required_constructs")
+        if not isinstance(req_constructs, list) or not set(ASFC_REQUIRED_CONSTRUCTS).issubset(
+            set(req_constructs)
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    f"drift em {label}.read_only_contract_references.asfc_v0_1."
+                    "required_constructs: deve conter AUTHORITY_STATE_MACHINE, ExecutionFence "
+                    "e EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+                )
+            )
+        rej_models = asfc_ref.get("rejected_revocation_models")
+        if (
+            not isinstance(rej_models, dict)
+            or rej_models.get("SNAPSHOT_ONLY") != ASFC_SNAPSHOT_ONLY_REJECTION
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    f"drift em {label}.read_only_contract_references.asfc_v0_1."
+                    "rejected_revocation_models: SNAPSHOT_ONLY deve mapear para "
+                    f"{ASFC_SNAPSHOT_ONLY_REJECTION!r}",
+                )
+            )
+
+    pqc_ref = refs.get("aos_pqc_transition_policy_v0_1")
+    if not isinstance(pqc_ref, dict):
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                f"{label}.read_only_contract_references.aos_pqc_transition_policy_v0_1 "
+                "ausente ou inválido",
+            )
+        )
+    else:
+        expected_pqc_scalars = {
+            "contract_id": PQC_POLICY_ID,
+            "schema_path": DEFAULT_PQC_SCHEMA_REL.as_posix(),
+            "schema_id": PQC_SCHEMA_ID,
+            "access_mode": "READ_ONLY",
+            "relation": "READ_ONLY_REFERENCE",
+            "epistemic_status": "SPECIFIED_DRAFT",
+            "implementation_status": "NOT_AUTHORIZED",
+            "freeze_status": "FREEZE_NOT_AUTHORIZED",
+            "cutoff_date": PQC_CUTOFF_DATE_STR,
+            "ed25519_deprecated_until": PQC_ED25519_DEPRECATED_UNTIL,
+            "ed25519_sign_disallowed_from": PQC_CUTOFF_DATE_STR,
+            "ed25519_post_cutoff_rejection_code": PQC_ED25519_POST_CUTOFF_REJECTION_CODE,
+            "ed25519_post_cutoff_verify_mode": "legacy-use",
+            "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+        }
+        for field, expected_val in expected_pqc_scalars.items():
+            if pqc_ref.get(field) != expected_val:
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        f"drift em {label}.read_only_contract_references."
+                        f"aos_pqc_transition_policy_v0_1.{field}: "
+                        f"esperado {expected_val!r}, obtido {pqc_ref.get(field)!r}",
+                    )
+                )
+        allowed_profiles = pqc_ref.get("allowed_post_cutoff_profiles")
+        if (
+            not isinstance(allowed_profiles, list)
+            or tuple(allowed_profiles) != PQC_ALLOWED_POST_CUTOFF_PROFILES
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    f"drift em {label}.read_only_contract_references."
+                    "aos_pqc_transition_policy_v0_1.allowed_post_cutoff_profiles: "
+                    f"esperado {list(PQC_ALLOWED_POST_CUTOFF_PROFILES)!r}, "
+                    f"obtido {allowed_profiles!r}",
+                )
+            )
+
+
+def validate_readonly_contract_bindings(
+    schema: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    matrix_path: Path | None = None,
+    asfc_schema_path: Path | None = None,
+    pqc_schema_path: Path | None = None,
+) -> list[Violation]:
+    """Valida em modo fail-closed o vínculo somente-leitura contra ASFC, PQC e matriz ASI."""
+    violations: list[Violation] = []
+    root = repo_root if repo_root is not None else Path(__file__).resolve().parents[1]
+    resolved_matrix = matrix_path if matrix_path is not None else (root / DEFAULT_MATRIX_REL)
+    resolved_asfc = (
+        asfc_schema_path if asfc_schema_path is not None else (root / DEFAULT_ASFC_SCHEMA_REL)
+    )
+    resolved_pqc = (
+        pqc_schema_path if pqc_schema_path is not None else (root / DEFAULT_PQC_SCHEMA_REL)
+    )
+
+    meta = schema.get("x-aos-contract")
+    schema_refs = meta.get("read_only_contract_references") if isinstance(meta, dict) else None
+    _validate_readonly_reference_objects(schema_refs, "schema.x-aos-contract", violations)
+
+    try:
+        asfc_schema, _ = load_strict_json_file(resolved_asfc)
+    except AsiConformanceError as exc:
+        violations.append(Violation("B-ASI-06", f"falha ao carregar ASFC-v0.1: {exc}"))
+        asfc_schema = {}
+
+    if asfc_schema:
+        asfc_meta = asfc_schema.get("x-arkhe-contract")
+        if (
+            asfc_schema.get("$id") != ASFC_SCHEMA_ID
+            or not isinstance(asfc_meta, dict)
+            or asfc_meta.get("contract_id") != ASFC_CONTRACT_ID
+            or asfc_meta.get("short_id") != ASFC_SHORT_ID
+            or asfc_meta.get("delta_id") != ASFC_DELTA_ID
+            or (
+                isinstance(asfc_meta.get("rejected_revocation_models"), dict)
+                and asfc_meta["rejected_revocation_models"].get("SNAPSHOT_ONLY")
+                != ASFC_SNAPSHOT_ONLY_REJECTION
+            )
+            or not isinstance(asfc_meta.get("rejected_revocation_models"), dict)
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    "drift detectado no contrato referenciado ASFC-v0.1 em disco",
+                )
+            )
+
+    try:
+        pqc_schema, _ = load_strict_json_file(resolved_pqc)
+    except AsiConformanceError as exc:
+        violations.append(
+            Violation("B-ASI-02", f"falha ao carregar AOS-PQC-TRANSITION-POLICY-v0.1: {exc}")
+        )
+        pqc_schema = {}
+
+    if pqc_schema:
+        pqc_meta = pqc_schema.get("x-aos-contract")
+        if (
+            pqc_schema.get("$id") != PQC_SCHEMA_ID
+            or not isinstance(pqc_meta, dict)
+            or pqc_meta.get("contract_id") != PQC_POLICY_ID
+            or pqc_meta.get("cutoff_date") != PQC_CUTOFF_DATE_STR
+            or pqc_meta.get("ed25519_deprecated_until") != PQC_ED25519_DEPRECATED_UNTIL
+            or pqc_meta.get("ed25519_sign_disallowed_from") != PQC_CUTOFF_DATE_STR
+            or tuple(pqc_meta.get("c14n_target_profile_ids") or ())
+            != PQC_ALLOWED_POST_CUTOFF_PROFILES
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    "drift detectado no contrato referenciado AOS-PQC-TRANSITION-POLICY-v0.1 "
+                    "em disco",
+                )
+            )
+
+    try:
+        matrix, _ = load_strict_json_file(resolved_matrix)
+    except AsiConformanceError as exc:
+        violations.append(
+            Violation("B-ASI-06", f"falha ao carregar asi-reconciliation-matrix-v0.1.json: {exc}")
+        )
+        return violations
+
+    _validate_readonly_reference_objects(
+        matrix.get("read_only_contract_references"),
+        "asi-reconciliation-matrix-v0.1.json",
+        violations,
+    )
+
+    modules = matrix.get("modules")
+    if not isinstance(modules, list):
+        violations.append(
+            Violation("B-ASI-06", "asi-reconciliation-matrix-v0.1.json: campo modules ausente")
+        )
+        return violations
+
+    modules_by_id = {
+        mod.get("id"): mod
+        for mod in modules
+        if isinstance(mod, dict) and isinstance(mod.get("id"), str)
+    }
+    for mod_id, expected_constructs in ASFC_MODULE_REQUIRED_CONSTRUCTS.items():
+        mod = modules_by_id.get(mod_id)
+        if not isinstance(mod, dict):
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    f"asi-reconciliation-matrix-v0.1.json: módulo obrigatório {mod_id} ausente",
+                )
+            )
+            continue
+        binding = mod.get("asfc_v0_1_binding")
+        if not isinstance(binding, dict):
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    f"asi-reconciliation-matrix-v0.1.json: módulo {mod_id} sem "
+                    "asfc_v0_1_binding somente-leitura",
+                )
+            )
+            continue
+        if (
+            binding.get("contract_id") != ASFC_CONTRACT_ID
+            or binding.get("short_id") != ASFC_SHORT_ID
+            or binding.get("delta_id") != ASFC_DELTA_ID
+            or binding.get("access_mode") != "READ_ONLY"
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    f"asi-reconciliation-matrix-v0.1.json: drift nos metadados "
+                    f"asfc_v0_1_binding de {mod_id}",
+                )
+            )
+        actual_constructs = binding.get("required_constructs")
+        if not isinstance(actual_constructs, list) or not set(expected_constructs).issubset(
+            set(actual_constructs)
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    f"asi-reconciliation-matrix-v0.1.json: módulo {mod_id} sem construtos "
+                    f"ASFC-v0.1 obrigatórios {list(expected_constructs)!r}",
+                )
+            )
+
+    return violations
 
 
 def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
@@ -278,6 +642,58 @@ def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
                 "B-ASI-03",
                 "x-aos-contract.independent_evaluator_rule deve declarar "
                 "'verifier_identity != executor_identity'",
+            )
+        )
+
+    if meta.get("pqc_transition_policy") != PQC_TRANSITION_POLICY_ID:
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                f"x-aos-contract.pqc_transition_policy deve ser {PQC_TRANSITION_POLICY_ID!r}, "
+                f"obtido {meta.get('pqc_transition_policy')!r}",
+            )
+        )
+    if meta.get("pqc_transition_policy_ref") != PQC_TRANSITION_POLICY_ID:
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                f"x-aos-contract.pqc_transition_policy_ref deve ser {PQC_TRANSITION_POLICY_ID!r}, "
+                f"obtido {meta.get('pqc_transition_policy_ref')!r}",
+            )
+        )
+    if meta.get("pqc_transition_policy_schema_id") != PQC_TRANSITION_POLICY_SCHEMA_ID:
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                "x-aos-contract.pqc_transition_policy_schema_id deve ser "
+                f"{PQC_TRANSITION_POLICY_SCHEMA_ID!r}, "
+                f"obtido {meta.get('pqc_transition_policy_schema_id')!r}",
+            )
+        )
+    if meta.get("pqc_cutoff_date") != PQC_CUTOFF_DATE_STR:
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                f"x-aos-contract.pqc_cutoff_date deve ser {PQC_CUTOFF_DATE_STR!r}, "
+                f"obtido {meta.get('pqc_cutoff_date')!r}",
+            )
+        )
+    pqc_profiles = meta.get("pqc_signature_profiles")
+    if not isinstance(pqc_profiles, list) or tuple(pqc_profiles) != PQC_SIGNATURE_PROFILES:
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                "x-aos-contract.pqc_signature_profiles deve enumerar exatamente "
+                f"{list(PQC_SIGNATURE_PROFILES)!r}",
+            )
+        )
+    pqc_targets = meta.get("pqc_post_cutoff_target_profiles")
+    if not isinstance(pqc_targets, list) or tuple(pqc_targets) != PQC_POST_CUTOFF_TARGET_PROFILES:
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                "x-aos-contract.pqc_post_cutoff_target_profiles deve enumerar exatamente "
+                f"{list(PQC_POST_CUTOFF_TARGET_PROFILES)!r}",
             )
         )
 
@@ -347,6 +763,12 @@ def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
             )
         )
 
+    _validate_readonly_reference_objects(
+        meta.get("read_only_contract_references"),
+        "x-aos-contract",
+        violations,
+    )
+
     props = schema.get("properties", {})
     verdict_enum = (
         props.get("verdict", {}).get("enum") if isinstance(props.get("verdict"), dict) else None
@@ -377,17 +799,14 @@ def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
     )
     expected_sig_consts = {
         "format": CANONICAL_COSE_FORMAT,
-        "algorithm": CANONICAL_ALGORITHM,
-        "cose_alg_id": CANONICAL_COSE_ALG_ID,
         "external_aad": CANONICAL_EXTERNAL_AAD,
+        "pqc_policy_ref": PQC_POLICY_ID,
     }
     for field, expected_const in expected_sig_consts.items():
         actual_const = (
             sig_props.get(field, {}).get("const") if isinstance(sig_props, dict) else None
         )
-        if actual_const != expected_const or (
-            field == "cose_alg_id" and not _is_strict_int(actual_const)
-        ):
+        if actual_const != expected_const:
             violations.append(
                 Violation(
                     "B-ASI-02",
@@ -395,6 +814,254 @@ def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
                     f"obtido {actual_const!r}",
                 )
             )
+
+    expected_sig_enums: dict[str, tuple[Any, ...]] = {
+        "signature_profile": ALLOWED_SIGNATURE_PROFILES,
+        "algorithm": ALLOWED_SIGNATURE_ALGORITHMS,
+        "cose_alg_id": ALLOWED_COSE_ALG_IDS,
+    }
+    for field, expected_enum in expected_sig_enums.items():
+        actual_enum = sig_props.get(field, {}).get("enum") if isinstance(sig_props, dict) else None
+        if not isinstance(actual_enum, list) or tuple(actual_enum) != expected_enum:
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    f"signature_envelope.properties.{field}.enum deve ser "
+                    f"{list(expected_enum)!r}, obtido {actual_enum!r}",
+                )
+            )
+
+    signed_date_pattern = (
+        sig_props.get("signed_date", {}).get("pattern") if isinstance(sig_props, dict) else None
+    )
+    if signed_date_pattern != r"^\d{4}-\d{2}-\d{2}$":
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                "signature_envelope.properties.signed_date.pattern deve fixar ISO YYYY-MM-DD",
+            )
+        )
+
+    return violations
+
+
+def _resolve_pqc_binding_paths(
+    matrix_path: Path | None,
+    pqc_policy_schema_path: Path | None,
+    *,
+    repo_root: Path | None = None,
+) -> tuple[Path, Path]:
+    root = repo_root if repo_root is not None else Path(__file__).resolve().parents[1]
+    resolved_matrix = matrix_path if matrix_path is not None else (root / DEFAULT_MATRIX_REL)
+    resolved_pqc = (
+        pqc_policy_schema_path
+        if pqc_policy_schema_path is not None
+        else (root / DEFAULT_PQC_POLICY_SCHEMA_REL)
+    )
+    return resolved_matrix, resolved_pqc
+
+
+def _load_pqc_binding_artifacts(
+    matrix_path: Path,
+    pqc_policy_schema_path: Path,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, list[Violation]]:
+    violations: list[Violation] = []
+    matrix: dict[str, Any] | None = None
+    pqc_policy_schema: dict[str, Any] | None = None
+
+    try:
+        matrix, _ = load_strict_json_file(matrix_path)
+    except AsiConformanceError as exc:
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                f"falha ao carregar matriz ASI {matrix_path.as_posix()}: {exc}",
+            )
+        )
+
+    try:
+        pqc_policy_schema, _ = load_strict_json_file(pqc_policy_schema_path)
+    except AsiConformanceError as exc:
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                f"falha ao carregar schema PQC {pqc_policy_schema_path.as_posix()}: {exc}",
+            )
+        )
+
+    return matrix, pqc_policy_schema, violations
+
+
+def validate_pqc_transition_binding(
+    schema: dict[str, Any],
+    matrix: dict[str, Any] | None,
+    pqc_policy_schema: dict[str, Any] | None,
+) -> list[Violation]:
+    """Valida em modo fail-closed o vínculo bidirecional PQC 2028-01-01 (somente leitura)."""
+    violations: list[Violation] = []
+
+    meta = schema.get("x-aos-contract")
+    if not isinstance(meta, dict):
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                "x-aos-contract ausente no schema ASI para validação do vínculo PQC 2028-01-01",
+            )
+        )
+    else:
+        expected_schema_pqc_scalars = {
+            "pqc_transition_policy": PQC_TRANSITION_POLICY_ID,
+            "pqc_transition_policy_ref": PQC_TRANSITION_POLICY_ID,
+            "pqc_transition_policy_schema_id": PQC_TRANSITION_POLICY_SCHEMA_ID,
+            "pqc_cutoff_date": PQC_CUTOFF_DATE_STR,
+        }
+        for field, expected in expected_schema_pqc_scalars.items():
+            actual = meta.get(field)
+            if actual != expected:
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        f"x-aos-contract.{field} deve ser {expected!r}, obtido {actual!r}",
+                    )
+                )
+
+        if meta.get("pqc_signature_profiles") != list(PQC_SIGNATURE_PROFILES):
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    "x-aos-contract.pqc_signature_profiles deve ser "
+                    f"{list(PQC_SIGNATURE_PROFILES)!r}, obtido "
+                    f"{meta.get('pqc_signature_profiles')!r}",
+                )
+            )
+        if meta.get("pqc_post_cutoff_target_profiles") != list(PQC_POST_CUTOFF_TARGET_PROFILES):
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    "x-aos-contract.pqc_post_cutoff_target_profiles deve ser "
+                    f"{list(PQC_POST_CUTOFF_TARGET_PROFILES)!r}, obtido "
+                    f"{meta.get('pqc_post_cutoff_target_profiles')!r}",
+                )
+            )
+
+    if not isinstance(matrix, dict):
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                "asi-reconciliation-matrix-v0.1.json indisponível para validação PQC 2028-01-01",
+            )
+        )
+    else:
+        matrix_pqc = matrix.get("pqc_transition_policy")
+        if not isinstance(matrix_pqc, dict):
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    "asi-reconciliation-matrix-v0.1.json deve declarar bloco "
+                    "pqc_transition_policy (READ_ONLY)",
+                )
+            )
+        else:
+            expected_matrix_pqc_scalars: dict[str, Any] = {
+                "policy_id": PQC_TRANSITION_POLICY_ID,
+                "schema_id": PQC_TRANSITION_POLICY_SCHEMA_ID,
+                "access_mode": "READ_ONLY",
+                "cutoff_date": PQC_CUTOFF_DATE_STR,
+                "ed25519_deprecated_until": PQC_ED25519_DEPRECATED_UNTIL,
+                "ed25519_post_cutoff_sign_status": "disallowed",
+                "ed25519_post_cutoff_verify_mode": "legacy-use",
+                "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+            }
+            for field, expected in expected_matrix_pqc_scalars.items():
+                actual = matrix_pqc.get(field)
+                if actual != expected:
+                    violations.append(
+                        Violation(
+                            "B-ASI-02",
+                            f"asi-reconciliation-matrix.pqc_transition_policy.{field} deve ser "
+                            f"{expected!r}, obtido {actual!r}",
+                        )
+                    )
+            if matrix_pqc.get("target_profiles") != list(PQC_POST_CUTOFF_TARGET_PROFILES):
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        "asi-reconciliation-matrix.pqc_transition_policy.target_profiles deve ser "
+                        f"{list(PQC_POST_CUTOFF_TARGET_PROFILES)!r}, obtido "
+                        f"{matrix_pqc.get('target_profiles')!r}",
+                    )
+                )
+            if matrix_pqc.get("core_contract_mutation_permitted") is not False:
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        "asi-reconciliation-matrix.pqc_transition_policy."
+                        "core_contract_mutation_permitted deve ser false",
+                    )
+                )
+
+    if not isinstance(pqc_policy_schema, dict):
+        violations.append(
+            Violation(
+                "B-ASI-02",
+                "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json indisponível para vínculo bidirecional",
+            )
+        )
+    else:
+        if pqc_policy_schema.get("$id") != PQC_TRANSITION_POLICY_SCHEMA_ID:
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json.$id deve ser "
+                    f"{PQC_TRANSITION_POLICY_SCHEMA_ID!r}, obtido "
+                    f"{pqc_policy_schema.get('$id')!r}",
+                )
+            )
+        pqc_meta = pqc_policy_schema.get("x-aos-contract")
+        if not isinstance(pqc_meta, dict):
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    "x-aos-contract ausente em AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+                )
+            )
+        else:
+            expected_pqc_meta = {
+                "contract_id": PQC_TRANSITION_POLICY_ID,
+                "cutoff_date": PQC_CUTOFF_DATE_STR,
+                "ed25519_deprecated_until": PQC_ED25519_DEPRECATED_UNTIL,
+                "ed25519_sign_disallowed_from": PQC_CUTOFF_DATE_STR,
+                "ed25519_post_cutoff_verify_mode": "legacy-use",
+                "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+            }
+            for field, expected in expected_pqc_meta.items():
+                actual = pqc_meta.get(field)
+                if actual != expected:
+                    violations.append(
+                        Violation(
+                            "B-ASI-02",
+                            f"AOS-PQC-TRANSITION-POLICY.x-aos-contract.{field} deve ser "
+                            f"{expected!r}, obtido {actual!r}",
+                        )
+                    )
+            if pqc_meta.get("c14n_target_profile_ids") != list(PQC_POST_CUTOFF_TARGET_PROFILES):
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        "AOS-PQC-TRANSITION-POLICY.x-aos-contract.c14n_target_profile_ids deve ser "
+                        f"{list(PQC_POST_CUTOFF_TARGET_PROFILES)!r}, obtido "
+                        f"{pqc_meta.get('c14n_target_profile_ids')!r}",
+                    )
+                )
+            related = pqc_meta.get("related_contracts")
+            if not isinstance(related, list) or CONTRACT_ID not in related:
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        "AOS-PQC-TRANSITION-POLICY.x-aos-contract.related_contracts deve "
+                        f"referenciar {CONTRACT_ID!r} para vínculo bidirecional",
+                    )
+                )
 
     return violations
 
@@ -632,23 +1299,78 @@ def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation
                     f"obtido {sig.get('format')!r}",
                 )
             )
-        if sig.get("algorithm") != CANONICAL_ALGORITHM:
+        if sig.get("pqc_policy_ref") != PQC_POLICY_ID:
             violations.append(
                 Violation(
                     "B-ASI-02",
-                    f"signature_envelope.algorithm deve ser {CANONICAL_ALGORITHM!r}, "
-                    f"obtido {sig.get('algorithm')!r}",
+                    f"signature_envelope.pqc_policy_ref deve ser {PQC_POLICY_ID!r}, "
+                    f"obtido {sig.get('pqc_policy_ref')!r}",
                 )
             )
+        sig_profile = sig.get("signature_profile")
+        sig_alg = sig.get("algorithm")
         cose_alg = sig.get("cose_alg_id")
-        if not _is_strict_int(cose_alg) or cose_alg != CANONICAL_COSE_ALG_ID:
+        if not isinstance(sig_profile, str) or sig_profile not in SIGNATURE_PROFILE_SPECS:
             violations.append(
                 Violation(
                     "B-ASI-02",
-                    f"signature_envelope.cose_alg_id deve ser {CANONICAL_COSE_ALG_ID}, "
-                    f"obtido {cose_alg!r}",
+                    f"signature_envelope.signature_profile inválido: {sig_profile!r} "
+                    f"(permitidos: {list(ALLOWED_SIGNATURE_PROFILES)!r})",
                 )
             )
+        else:
+            expected_alg, allowed_cose_ids = SIGNATURE_PROFILE_SPECS[sig_profile]
+            if sig_alg != expected_alg:
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        f"signature_envelope.algorithm deve ser {expected_alg!r} para "
+                        f"signature_profile={sig_profile!r}, obtido {sig_alg!r}",
+                    )
+                )
+            if not _is_strict_int(cose_alg) or cose_alg not in allowed_cose_ids:
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        f"signature_envelope.cose_alg_id deve estar em {list(allowed_cose_ids)!r} "
+                        f"para signature_profile={sig_profile!r}, obtido {cose_alg!r}",
+                    )
+                )
+
+        signed_date_raw = sig.get("signed_date")
+        parsed_signed_date: date | None = None
+        if not isinstance(signed_date_raw, str) or not ISO_DATE_RE.fullmatch(signed_date_raw):
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    f"signature_envelope.signed_date deve seguir YYYY-MM-DD, "
+                    f"obtido {signed_date_raw!r}",
+                )
+            )
+        else:
+            try:
+                parsed_signed_date = date.fromisoformat(signed_date_raw)
+            except ValueError:
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        f"signature_envelope.signed_date inválida no calendário ISO: "
+                        f"{signed_date_raw!r}",
+                    )
+                )
+
+        if parsed_signed_date is not None and parsed_signed_date >= PQC_CUTOFF_DATE:
+            if sig_profile == "ED25519" or sig_alg == CANONICAL_ALGORITHM:
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        f"{PQC_ED25519_POST_CUTOFF_REJECTION_CODE}: assinatura Ed25519 pura "
+                        f"proibida a partir de {PQC_CUTOFF_DATE_STR} "
+                        f"(signed_date={signed_date_raw!r}; use HYBRID_ED25519_ML_DSA_65 "
+                        "ou ML_DSA_65)",
+                    )
+                )
+
         if sig.get("external_aad") != CANONICAL_EXTERNAL_AAD:
             violations.append(
                 Violation(
@@ -811,11 +1533,40 @@ def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation
     return violations, summary
 
 
-def verify_schema_file(schema_path: Path) -> VerificationReport:
-    """Valida o arquivo de schema fechado e emite relatório determinístico."""
+def verify_schema_file(
+    schema_path: Path,
+    matrix_path: Path | None = None,
+    pqc_policy_schema_path: Path | None = None,
+    *,
+    repo_root: Path | None = None,
+) -> VerificationReport:
+    """Valida o arquivo de schema fechado, vínculos somente-leitura e vínculo bidirecional PQC 2028-01-01."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
+    resolved_matrix_path, resolved_pqc_path = _resolve_pqc_binding_paths(
+        matrix_path, pqc_policy_schema_path, repo_root=repo_root
+    )
+    matrix, pqc_policy_schema, load_violations = _load_pqc_binding_artifacts(
+        resolved_matrix_path, resolved_pqc_path
+    )
     violations = validate_schema_contract(schema)
-    sorted_violations = tuple(sorted(violations, key=lambda v: (v.code, v.message)))
+    violations.extend(load_violations)
+    violations.extend(validate_pqc_transition_binding(schema, matrix, pqc_policy_schema))
+    violations.extend(
+        validate_readonly_contract_bindings(
+            schema,
+            repo_root=repo_root,
+            matrix_path=resolved_matrix_path,
+            pqc_schema_path=resolved_pqc_path,
+        )
+    )
+    dedup: list[Violation] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for v in sorted(violations, key=lambda item: (item.code, item.message)):
+        key = (v.code, v.message)
+        if key not in seen_pairs:
+            seen_pairs.add(key)
+            dedup.append(v)
+    sorted_violations = tuple(dedup)
     passed = not sorted_violations
     return VerificationReport(
         mode="schema_only",
@@ -956,8 +1707,11 @@ def _build_self_test_baseline_envelope() -> dict[str, Any]:
         "blocking_criteria_open_count": 0,
         "signature_envelope": {
             "format": CANONICAL_COSE_FORMAT,
+            "signature_profile": "ED25519",
             "algorithm": CANONICAL_ALGORITHM,
             "cose_alg_id": CANONICAL_COSE_ALG_ID,
+            "signed_date": PQC_ED25519_DEPRECATED_UNTIL,
+            "pqc_policy_ref": PQC_POLICY_ID,
             "external_aad": CANONICAL_EXTERNAL_AAD,
             "signer_key_id": "kid-independent-verifier-p9-self-test",
             "payload_digest": "sha256:" + "4" * 64,
@@ -1028,9 +1782,35 @@ def _make_self_test_cases() -> tuple[
     def _unknown_field(payload: dict[str, Any]) -> None:
         payload["unexpected_extra_field"] = True
 
+    def _post_2028_hybrid_pqc(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["signature_profile"] = "HYBRID_ED25519_ML_DSA_65"
+        payload["signature_envelope"]["algorithm"] = "Ed25519 + ML-DSA-65"
+        payload["signature_envelope"]["cose_alg_id"] = -49
+        payload["signature_envelope"]["signed_date"] = PQC_CUTOFF_DATE_STR
+
+    def _post_2028_ml_dsa_65(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["signature_profile"] = "ML_DSA_65"
+        payload["signature_envelope"]["algorithm"] = "ML-DSA-65"
+        payload["signature_envelope"]["cose_alg_id"] = -49
+        payload["signature_envelope"]["signed_date"] = PQC_CUTOFF_DATE_STR
+
+    def _ed25519_disallowed_post_2028(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["signature_profile"] = "ED25519"
+        payload["signature_envelope"]["algorithm"] = CANONICAL_ALGORITHM
+        payload["signature_envelope"]["cose_alg_id"] = CANONICAL_COSE_ALG_ID
+        payload["signature_envelope"]["signed_date"] = PQC_CUTOFF_DATE_STR
+
+    def _pqc_profile_algorithm_mismatch(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["signature_profile"] = "ML_DSA_65"
+        payload["signature_envelope"]["algorithm"] = CANONICAL_ALGORITHM
+        payload["signature_envelope"]["cose_alg_id"] = CANONICAL_COSE_ALG_ID
+        payload["signature_envelope"]["signed_date"] = PQC_CUTOFF_DATE_STR
+
     return (
         ("positive_within_epistemic_ceiling", True, None, _noop),
         ("positive_non_positive_failed_verdict", True, None, _non_positive_failed),
+        ("positive_post_2028_hybrid_ed25519_ml_dsa_65", True, None, _post_2028_hybrid_pqc),
+        ("positive_post_2028_ml_dsa_65", True, None, _post_2028_ml_dsa_65),
         ("negative_self_attestation_same_principal", False, "B-ASI-03", _self_attestation),
         ("negative_shared_signing_key", False, "B-ASI-03", _shared_signing_key),
         ("negative_signer_key_mismatch", False, "B-ASI-02", _signer_key_mismatch),
@@ -1070,15 +1850,84 @@ def _make_self_test_cases() -> tuple[
             _premature_m01_m10_and_freeze,
         ),
         ("negative_unknown_field_rejected", False, "B-ASI-11", _unknown_field),
+        ("negative_ed25519_disallowed_post_2028", False, "B-ASI-02", _ed25519_disallowed_post_2028),
+        (
+            "negative_pqc_profile_algorithm_mismatch",
+            False,
+            "B-ASI-02",
+            _pqc_profile_algorithm_mismatch,
+        ),
     )
 
 
-def run_self_test(schema_path: Path) -> VerificationReport:
+def _make_pqc_binding_self_test_cases(
+    schema: dict[str, Any],
+    matrix: dict[str, Any],
+    pqc_policy_schema: dict[str, Any],
+) -> tuple[tuple[str, Callable[[], list[Violation]], str], ...]:
+    def _schema_pqc_cutoff_drift() -> list[Violation]:
+        mutated = copy.deepcopy(schema)
+        mutated["x-aos-contract"]["pqc_cutoff_date"] = "2099-01-01"
+        return validate_pqc_transition_binding(mutated, matrix, pqc_policy_schema)
+
+    def _matrix_pqc_cutoff_drift() -> list[Violation]:
+        mutated = copy.deepcopy(matrix)
+        mutated["pqc_transition_policy"]["cutoff_date"] = "2030-01-01"
+        return validate_pqc_transition_binding(schema, mutated, pqc_policy_schema)
+
+    def _pqc_schema_missing_asi_ref() -> list[Violation]:
+        mutated = copy.deepcopy(pqc_policy_schema)
+        mutated["x-aos-contract"]["related_contracts"] = [
+            item for item in mutated["x-aos-contract"]["related_contracts"] if item != CONTRACT_ID
+        ]
+        return validate_pqc_transition_binding(schema, matrix, mutated)
+
+    return (
+        ("negative_schema_pqc_cutoff_drift", _schema_pqc_cutoff_drift, "B-ASI-02"),
+        ("negative_matrix_pqc_cutoff_drift", _matrix_pqc_cutoff_drift, "B-ASI-02"),
+        (
+            "negative_pqc_policy_schema_missing_asi_related_contract",
+            _pqc_schema_missing_asi_ref,
+            "B-ASI-02",
+        ),
+    )
+
+
+def run_self_test(
+    schema_path: Path,
+    matrix_path: Path | None = None,
+    pqc_policy_schema_path: Path | None = None,
+    *,
+    repo_root: Path | None = None,
+) -> VerificationReport:
     """Executa auto-teste determinístico offline e fail-closed sobre o schema e vetores canônicos."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
+    resolved_matrix_path, resolved_pqc_path = _resolve_pqc_binding_paths(
+        matrix_path, pqc_policy_schema_path, repo_root=repo_root
+    )
+    matrix, pqc_policy_schema, load_violations = _load_pqc_binding_artifacts(
+        resolved_matrix_path, resolved_pqc_path
+    )
     violations = list(validate_schema_contract(schema))
+    violations.extend(load_violations)
+    violations.extend(validate_pqc_transition_binding(schema, matrix, pqc_policy_schema))
+    violations.extend(
+        validate_readonly_contract_bindings(
+            schema,
+            repo_root=repo_root,
+            matrix_path=resolved_matrix_path,
+            pqc_schema_path=resolved_pqc_path,
+        )
+    )
     if violations:
-        sorted_violations = tuple(sorted(violations, key=lambda v: (v.code, v.message)))
+        dedup_schema: list[Violation] = []
+        seen_schema: set[tuple[str, str]] = set()
+        for v in sorted(violations, key=lambda item: (item.code, item.message)):
+            key = (v.code, v.message)
+            if key not in seen_schema:
+                seen_schema.add(key)
+                dedup_schema.append(v)
+        sorted_violations = tuple(dedup_schema)
         return VerificationReport(
             mode="self_test",
             passed=False,
@@ -1141,6 +1990,35 @@ def run_self_test(schema_path: Path) -> VerificationReport:
             }
         )
 
+    for case_id, runner, expected_code in _make_pqc_binding_self_test_cases(
+        schema,
+        matrix if isinstance(matrix, dict) else {},
+        pqc_policy_schema if isinstance(pqc_policy_schema, dict) else {},
+    ):
+        observed_violations = runner()
+        observed_codes = sorted({v.code for v in observed_violations})
+        case_ok = expected_code in observed_codes
+        if case_ok:
+            cases_passed += 1
+        else:
+            cases_failed += 1
+            violations.append(
+                Violation(
+                    expected_code,
+                    f"falha no auto-teste PQC {case_id!r}: esperado código={expected_code!r}, "
+                    f"obtido códigos={observed_codes}",
+                )
+            )
+        case_records.append(
+            {
+                "case_id": case_id,
+                "expected_code": expected_code,
+                "expected_pass": False,
+                "observed_codes": observed_codes,
+                "passed": case_ok,
+            }
+        )
+
     sorted_violations = tuple(sorted(violations, key=lambda v: (v.code, v.message)))
     passed = not sorted_violations and cases_failed == 0
     return VerificationReport(
@@ -1180,6 +2058,18 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Caminho opcional para AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json.",
     )
     parser.add_argument(
+        "--matrix",
+        type=Path,
+        default=None,
+        help="Caminho opcional para asi-reconciliation-matrix-v0.1.json.",
+    )
+    parser.add_argument(
+        "--pqc-policy-schema",
+        type=Path,
+        default=None,
+        help="Caminho opcional para AOS-PQC-TRANSITION-POLICY-v0.1.schema.json.",
+    )
+    parser.add_argument(
         "--result",
         type=Path,
         default=None,
@@ -1216,6 +2106,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     schema_path = args.schema if args.schema is not None else (args.repo_root / DEFAULT_SCHEMA_REL)
+    matrix_path = args.matrix if args.matrix is not None else (args.repo_root / DEFAULT_MATRIX_REL)
+    pqc_policy_schema_path = (
+        args.pqc_policy_schema
+        if args.pqc_policy_schema is not None
+        else (args.repo_root / DEFAULT_PQC_POLICY_SCHEMA_REL)
+    )
     mode = (
         "self_test"
         if args.self_test
@@ -1229,11 +2125,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "B-ASI-11",
                     "--self-test não pode ser combinado com --result ou --check-schema",
                 )
-            report = run_self_test(schema_path)
+            report = run_self_test(
+                schema_path,
+                matrix_path,
+                pqc_policy_schema_path,
+                repo_root=args.repo_root,
+            )
         elif args.result is not None and not args.check_schema:
             report = verify_conformance_result_file(args.result, schema_path)
         else:
-            report = verify_schema_file(schema_path)
+            report = verify_schema_file(
+                schema_path,
+                matrix_path,
+                pqc_policy_schema_path,
+                repo_root=args.repo_root,
+            )
     except AsiConformanceError as exc:
         error_report = VerificationReport(
             mode=mode,

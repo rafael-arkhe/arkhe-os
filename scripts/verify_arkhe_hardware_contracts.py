@@ -115,8 +115,9 @@ VIOLATION_PQC_INVALID_TIMESTAMP = "PQC_INVALID_SIGNED_AT_UTC"
 VIOLATION_PQC_UNKNOWN_PROFILE = "PQC_UNKNOWN_SIGNATURE_PROFILE"
 VIOLATION_PQC_INVALID_OPERATION = "PQC_INVALID_OPERATION_OR_MODE"
 STRICT_RFC3339_UTC_NS_RE = re.compile(
-    r"^([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
-    r"T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(?:\.([0-9]{1,9}))?Z$"
+    r"\A([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(?:\.([0-9]{1,9}))?Z\Z",
+    re.ASCII,
 )
 
 # As 16 travas epistêmicas canônicas em NormativeStatus (ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1).
@@ -238,8 +239,17 @@ SG05_RISK_CLASS = "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
 SG05_NON_EQUIVALENCE_CHAIN = (
     "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6"
 )
+SG05_EXPECTED_STAGES: tuple[str, ...] = (
+    "RTL_LINTED_OR_SIMULATED",
+    "SYNTHESIS_TIMING_CLEAN",
+    "POST_SILICON_VERIFIED",
+)
+SG05_EXPECTED_BENCH_LOCK = "ESP32-S31"
+SG05_EXPECTED_BENCH_LOCK_CLASS = "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL"
 VIOLATION_LITERATURE_FACTUAL_DRIFT = "LITERATURE_REFERENCE_FACTUAL_DRIFT"
 AGORA_EXPECTED_ALIAS = "AGORA_POPESCU_2027"
+AGORA_EXPECTED_DOI = "10.3390/s0004750511"
+AGORA_EXPECTED_HARDWARE_BENCH = "HackRF One"
 AGORA_REQUIRED_TOKENS: tuple[str, ...] = (
     "Popescu & Stanescu",
     "doi:10.3390/s0004750511",
@@ -249,7 +259,9 @@ AGORA_REQUIRED_TOKENS: tuple[str, ...] = (
 )
 AGORA_FORBIDDEN_DESCRIPTION_TOKEN = "modelagem sistêmica"
 SEDLAKOVA_REQUIRED_TOKEN = "Bioengineering 2026, 13(11), 1291"
+SEDLAKOVA_EXPECTED_DOI = "10.3390/bioengineering13111291"
 SENSORS_2027_REQUIRED_TOKENS: tuple[str, ...] = ("DSSAD", "K-City", "art. 42", "AIS", "art. 5")
+SENSORS_2027_EXPECTED_DOI = "10.3390/s27010220"
 
 EXPECTED_2026_2027_LITERATURE_LOCKS: tuple[str, ...] = (
     "SEDLAKOVA_2026",
@@ -1114,6 +1126,10 @@ def _check_sectoral_h4_gates(
                 lit_entry.get("max_maturity_state") != "H3_LAB_PROTOTYPE"
                 or not isinstance(aliases, list)
                 or AGORA_EXPECTED_ALIAS not in aliases
+                or lit_entry.get("doi") != AGORA_EXPECTED_DOI
+                or lit_entry.get("hardware_bench") != AGORA_EXPECTED_HARDWARE_BENCH
+                or lit_entry.get("allow_tx") is not False
+                or lit_entry.get("iso_iec_17025_eligible") is not False
                 or has_forbidden
                 or missing_tokens
             ):
@@ -1123,34 +1139,50 @@ def _check_sectoral_h4_gates(
                         path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/literature_evidence_locks/AGORA_2026",
                         message=(
                             "Referência AGORA_2026 com drift factual: exige alias "
-                            f"{AGORA_EXPECTED_ALIAS!r}, teto H3_LAB_PROTOTYPE, "
+                            f"{AGORA_EXPECTED_ALIAS!r}, DOI {AGORA_EXPECTED_DOI!r}, "
+                            f"bancada {AGORA_EXPECTED_HARDWARE_BENCH!r}, allow_tx=False, "
+                            "iso_iec_17025_eligible=False, teto H3_LAB_PROTOTYPE, "
                             f"tokens {list(AGORA_REQUIRED_TOKENS)} e ausência de "
                             f"{AGORA_FORBIDDEN_DESCRIPTION_TOKEN!r}."
                         ),
                     )
                 )
         elif lit_cls == "SEDLAKOVA_2026":
-            if SEDLAKOVA_REQUIRED_TOKEN not in desc_str:
+            failure_modes = lit_entry.get("failure_modes")
+            if (
+                SEDLAKOVA_REQUIRED_TOKEN not in desc_str
+                or lit_entry.get("doi") != SEDLAKOVA_EXPECTED_DOI
+                or not isinstance(failure_modes, list)
+                or len(failure_modes) < 3
+            ):
                 violations.append(
                     Violation(
                         code=VIOLATION_LITERATURE_FACTUAL_DRIFT,
                         path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/literature_evidence_locks/SEDLAKOVA_2026",
                         message=(
                             "Referência SEDLAKOVA_2026 deve citar explicitamente "
-                            f"{SEDLAKOVA_REQUIRED_TOKEN!r}."
+                            f"{SEDLAKOVA_REQUIRED_TOKEN!r}, DOI {SEDLAKOVA_EXPECTED_DOI!r} "
+                            "e failure_modes estruturados."
                         ),
                     )
                 )
         elif lit_cls == "SENSORS_2027":
             missing_tokens = [tok for tok in SENSORS_2027_REQUIRED_TOKENS if tok not in desc_str]
-            if missing_tokens:
+            failure_modes = lit_entry.get("failure_modes")
+            if (
+                missing_tokens
+                or lit_entry.get("doi") != SENSORS_2027_EXPECTED_DOI
+                or not isinstance(failure_modes, list)
+                or len(failure_modes) < 3
+            ):
                 violations.append(
                     Violation(
                         code=VIOLATION_LITERATURE_FACTUAL_DRIFT,
                         path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/literature_evidence_locks/SENSORS_2027",
                         message=(
-                            "Referência SENSORS_2027 com tokens ausentes "
-                            f"({missing_tokens}); exige DSSAD K-City art. 42 e AIS art. 5."
+                            "Referência SENSORS_2027 com drift factual: "
+                            f"tokens ausentes={missing_tokens}, exige DSSAD K-City art. 42, "
+                            f"AIS art. 5, DOI {SENSORS_2027_EXPECTED_DOI!r} e failure_modes."
                         ),
                     )
                 )
@@ -1290,10 +1322,18 @@ def _check_sectoral_h4_gates(
             if (
                 not isinstance(cal_gate, dict)
                 or cal_gate.get("non_equivalence_chain") != SG05_NON_EQUIVALENCE_CHAIN
+                or tuple(cal_gate.get("distinct_verification_stages", ())) != SG05_EXPECTED_STAGES
+                or cal_gate.get("bench_hardware_lock") != SG05_EXPECTED_BENCH_LOCK
+                or cal_gate.get("bench_hardware_lock_classification")
+                != SG05_EXPECTED_BENCH_LOCK_CLASS
                 or not isinstance(risk_entry, dict)
                 or risk_entry.get("non_equivalence_chain") != SG05_NON_EQUIVALENCE_CHAIN
                 or not isinstance(mat_gate, dict)
                 or mat_gate.get("non_equivalence_chain") != SG05_NON_EQUIVALENCE_CHAIN
+                or tuple(mat_gate.get("distinct_verification_stages", ())) != SG05_EXPECTED_STAGES
+                or mat_gate.get("bench_hardware_lock") != SG05_EXPECTED_BENCH_LOCK
+                or mat_gate.get("bench_hardware_lock_classification")
+                != SG05_EXPECTED_BENCH_LOCK_CLASS
             ):
                 violations.append(
                     Violation(
@@ -1301,7 +1341,32 @@ def _check_sectoral_h4_gates(
                         path=f"{DOMAINS_MATURITY_SCHEMA_REL}#x-arkhe-contract/sectoral_h4_transition_gates/{SG05_GATE_ID}",
                         message=(
                             f"Portão {SG05_GATE_ID} deve declarar explicitamente a cadeia "
-                            f"{SG05_NON_EQUIVALENCE_CHAIN!r} em ambos os contratos."
+                            f"{SG05_NON_EQUIVALENCE_CHAIN!r}, estágios distintos e trava "
+                            f"{SG05_EXPECTED_BENCH_LOCK!r} em ambos os contratos."
+                        ),
+                    )
+                )
+
+            esp32_lock_entry = cal_extrap_by_cls.get(SG05_EXPECTED_BENCH_LOCK_CLASS)
+            if (
+                not isinstance(esp32_lock_entry, dict)
+                or esp32_lock_entry.get("sectoral_gate_id") != SG05_GATE_ID
+                or esp32_lock_entry.get("hardware_bench") != SG05_EXPECTED_BENCH_LOCK
+                or esp32_lock_entry.get("h4_plus_eligible") is not False
+                or esp32_lock_entry.get("max_maturity_state") != "H3_LAB_PROTOTYPE"
+                or tuple(esp32_lock_entry.get("affected_domains", ())) != ("H01", "H04")
+            ):
+                violations.append(
+                    Violation(
+                        code="SECTORAL_H4_GATE_VIOLATION",
+                        path=(
+                            f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/"
+                            f"extrapolation_risk_locks/{SG05_EXPECTED_BENCH_LOCK_CLASS}"
+                        ),
+                        message=(
+                            f"Trava de bancada {SG05_EXPECTED_BENCH_LOCK!r} "
+                            f"({SG05_EXPECTED_BENCH_LOCK_CLASS!r}) ausente, desvinculada de "
+                            f"{SG05_GATE_ID!r} ou com promoção H4+ permitida."
                         ),
                     )
                 )
@@ -1407,7 +1472,7 @@ def _check_v02_canonicalization_and_floats(
 def _parse_strict_rfc3339_utc_ns(value: Any) -> tuple[int, int] | None:
     if not isinstance(value, str):
         return None
-    match = STRICT_RFC3339_UTC_NS_RE.match(value)
+    match = STRICT_RFC3339_UTC_NS_RE.fullmatch(value)
     if match is None:
         return None
     year, month, day, hour, minute, second = (int(match.group(idx)) for idx in range(1, 7))
@@ -2011,6 +2076,15 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
 
         _mutate_json(root / DOMAINS_MATURITY_SCHEMA_REL, mutate)
 
+    def relax_esp32_s31_bench_lock(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            for item in doc["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"]:
+                if item.get("classification") == SG05_EXPECTED_BENCH_LOCK_CLASS:
+                    item["h4_plus_eligible"] = True
+                    break
+
+        _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
+
     def drift_agora_2026_reference(root: Path) -> None:
         def mutate(doc: dict[str, Any]) -> None:
             for entry in doc["x-arkhe-contract"]["literature_evidence_locks"]["blocked_for_h4_h6"]:
@@ -2097,6 +2171,11 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             "sectoral_gate_sg05_rtl_post_silicon_relaxation",
             "SECTORAL_H4_GATE_VIOLATION",
             relax_sectoral_gate_sg05_rtl_post_silicon,
+        ),
+        (
+            "sectoral_gate_sg05_esp32_s31_bench_lock_relaxation",
+            "SECTORAL_H4_GATE_VIOLATION",
+            relax_esp32_s31_bench_lock,
         ),
         (
             "literature_ref_agora_2026_factual_drift",

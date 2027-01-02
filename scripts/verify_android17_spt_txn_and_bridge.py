@@ -53,6 +53,9 @@ DEFAULT_SPT_SCHEMA_REL = Path("docs/contracts/android17-spt-txn-issuance-v0.1.sc
 DEFAULT_BRIDGE_MAPPING_REL = Path("docs/contracts/android17-aos-bridge-mapping-v0.1.json")
 DEFAULT_AOS_AUTH_SCHEMA_REL = Path("docs/contracts/AOS-AUTH-001.schema.json")
 DEFAULT_AOS_PQC_SCHEMA_REL = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
+DEFAULT_AOS_ASFC_SCHEMA_REL = Path(
+    "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+)
 
 JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 CONTRACT_ID = "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1"
@@ -64,6 +67,22 @@ AOS_PQC_SCHEMA_ID = (
     "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
 )
 AOS_PQC_POLICY_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
+AOS_ASFC_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/aos/v0.1/"
+    "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+)
+AOS_ASFC_CONTRACT_ID = "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1"
+AOS_ASFC_SHORT_ID = "ASFC-v0.1"
+AOS_ASFC_DELTA_ID = "RA-01.2"
+AOS_ASFC_STATE_MACHINE = "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)"
+AOS_ASFC_BOUND_INVARIANTS: tuple[str, ...] = (
+    "ASFC-I01",
+    "ASFC-I02",
+    "ASFC-I03",
+    "ASFC-I04",
+    "ASFC-I05",
+    "ASFC-I06",
+)
 AOS_READ_ONLY_MUTATION_POLICY = "READ_ONLY_NO_MUTATION"
 AOS_BRIDGE_MUTATION_POLICY = "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
 
@@ -651,6 +670,9 @@ def validate_bridge_parity(
     spt_schema: dict[str, Any],
     aos_auth_schema: dict[str, Any],
     aos_pqc_schema: dict[str, Any],
+    aos_asfc_schema: dict[str, Any] | None = None,
+    *,
+    repo_root: Path = REPO_ROOT_DEFAULT,
 ) -> list[SptTxnViolation]:
     """Valida paridade fail-closed de android17-aos-bridge-mapping-v0.1.json."""
     violations: list[SptTxnViolation] = []
@@ -772,6 +794,223 @@ def validate_bridge_parity(
                 "canonical_decision_enum do bridge diverge de AOS-AUTH-001.schema.json",
             )
         )
+
+    # Verifica existência, $id e imutabilidade (read-only) da referência ASFC-v0.1 (RA-01.2)
+    expected_asfc_rel = DEFAULT_AOS_ASFC_SCHEMA_REL.as_posix()
+    schemas_map = sources.get("schemas")
+    if not isinstance(schemas_map, dict) or schemas_map.get(AOS_ASFC_SHORT_ID) != expected_asfc_rel:
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_BRIDGE_PARITY_MISMATCH,
+                "/canonical_contract_sources/schemas/ASFC-v0.1",
+                f"referência read-only {AOS_ASFC_SHORT_ID} ausente ou divergente em "
+                f"canonical_contract_sources.schemas (esperado {expected_asfc_rel!r})",
+            )
+        )
+
+    resolved_asfc_schema = aos_asfc_schema
+    if resolved_asfc_schema is None:
+        asfc_path = repo_root / DEFAULT_AOS_ASFC_SCHEMA_REL
+        try:
+            resolved_asfc_schema, _ = load_strict_json_file(asfc_path)
+        except SptTxnVerifierError as exc:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/canonical_contract_sources/schemas/ASFC-v0.1",
+                    f"schema canônico ASFC-v0.1 indisponível para leitura: {exc.message}",
+                )
+            )
+            resolved_asfc_schema = None
+
+    if resolved_asfc_schema is not None:
+        asfc_schema_id = resolved_asfc_schema.get("$id")
+        if asfc_schema_id != AOS_ASFC_SCHEMA_ID:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_AOS_REF_TAMPER,
+                    "/aos_asfc/$id",
+                    f"$id de ASFC-v0.1 divergente: {asfc_schema_id!r}",
+                )
+            )
+
+    asfc_ref = bridge_mapping.get("aos_asfc_serialization_fencing_ref")
+    if not isinstance(asfc_ref, dict):
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_BRIDGE_PARITY_MISMATCH,
+                "/aos_asfc_serialization_fencing_ref",
+                "bloco read-only aos_asfc_serialization_fencing_ref ausente no bridge mapping",
+            )
+        )
+    else:
+        asfc_x_arkhe = (
+            resolved_asfc_schema.get("x-arkhe-contract", {})
+            if isinstance(resolved_asfc_schema, dict)
+            else {}
+        )
+        if asfc_ref.get("target_contract") != AOS_ASFC_CONTRACT_ID:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/target_contract",
+                    f"target_contract em aos_asfc_serialization_fencing_ref deve ser {AOS_ASFC_CONTRACT_ID!r}",
+                )
+            )
+        if asfc_ref.get("short_id") != AOS_ASFC_SHORT_ID:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/short_id",
+                    f"short_id em aos_asfc_serialization_fencing_ref deve ser {AOS_ASFC_SHORT_ID!r}",
+                )
+            )
+        if asfc_ref.get("delta_id") != AOS_ASFC_DELTA_ID:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/delta_id",
+                    f"delta_id em aos_asfc_serialization_fencing_ref deve ser {AOS_ASFC_DELTA_ID!r}",
+                )
+            )
+        if asfc_ref.get("target_schema_path") != expected_asfc_rel:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/target_schema_path",
+                    f"target_schema_path em aos_asfc_serialization_fencing_ref deve ser {expected_asfc_rel!r}",
+                )
+            )
+        expected_asfc_id = (
+            resolved_asfc_schema.get("$id")
+            if isinstance(resolved_asfc_schema, dict)
+            else AOS_ASFC_SCHEMA_ID
+        )
+        if asfc_ref.get("target_schema_id") != AOS_ASFC_SCHEMA_ID or (
+            asfc_ref.get("target_schema_id") != expected_asfc_id
+        ):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/target_schema_id",
+                    "target_schema_id em aos_asfc_serialization_fencing_ref diverge de ASFC-v0.1",
+                )
+            )
+        if asfc_ref.get("access_mode") != "READ_ONLY":
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/access_mode",
+                    "access_mode em aos_asfc_serialization_fencing_ref deve ser 'READ_ONLY'",
+                )
+            )
+        if asfc_ref.get("mutation_policy") != AOS_BRIDGE_MUTATION_POLICY:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/mutation_policy",
+                    f"mutation_policy em aos_asfc_serialization_fencing_ref deve ser {AOS_BRIDGE_MUTATION_POLICY!r}",
+                )
+            )
+        if asfc_ref.get("canonical_asfc_schema_mutated") is not False:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/canonical_asfc_schema_mutated",
+                    "canonical_asfc_schema_mutated deve ser estritamente false",
+                )
+            )
+        if asfc_ref.get("authority_state_machine") != AOS_ASFC_STATE_MACHINE:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/authority_state_machine",
+                    f"authority_state_machine deve ser {AOS_ASFC_STATE_MACHINE!r}",
+                )
+            )
+        if asfc_ref.get("bound_invariants") != list(AOS_ASFC_BOUND_INVARIANTS):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/bound_invariants",
+                    "bound_invariants deve cobrir exatamente ASFC-I01..ASFC-I06",
+                )
+            )
+        if asfc_x_arkhe and (
+            asfc_ref.get("accepted_revocation_models")
+            != asfc_x_arkhe.get("accepted_revocation_models")
+        ):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/accepted_revocation_models",
+                    "accepted_revocation_models diverge do schema canônico ASFC-v0.1",
+                )
+            )
+        if asfc_x_arkhe and (
+            asfc_ref.get("rejected_revocation_models")
+            != asfc_x_arkhe.get("rejected_revocation_models")
+        ):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/rejected_revocation_models",
+                    "rejected_revocation_models diverge do schema canônico ASFC-v0.1",
+                )
+            )
+        plane_mappings = asfc_ref.get("android17_plane_mappings")
+        if not isinstance(plane_mappings, dict):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/android17_plane_mappings",
+                    "android17_plane_mappings ausente em aos_asfc_serialization_fencing_ref",
+                )
+            )
+        else:
+            rev_epoch_map = plane_mappings.get("revocation_epoch_binding", {})
+            sync_rev_map = plane_mappings.get("synchronous_revocation_binding", {})
+            if (
+                not isinstance(rev_epoch_map, dict)
+                or rev_epoch_map.get("source_field") != "revocation_binding.revocation_epoch"
+                or rev_epoch_map.get("source_planes") != ["P2"]
+                or rev_epoch_map.get("target_construct") != AOS_ASFC_STATE_MACHINE
+            ):
+                violations.append(
+                    SptTxnViolation(
+                        AND_SPT_BRIDGE_PARITY_MISMATCH,
+                        "/aos_asfc_serialization_fencing_ref/android17_plane_mappings/revocation_epoch_binding",
+                        "mapeamento de revocation_binding.revocation_epoch (P2) para AUTHORITY_STATE_MACHINE divergente",
+                    )
+                )
+            if (
+                not isinstance(sync_rev_map, dict)
+                or sync_rev_map.get("source_mode") != "SYNCHRONOUS_AUTHORITATIVE"
+                or sync_rev_map.get("source_planes") != ["P2", "P4"]
+                or sync_rev_map.get("target_construct") != AOS_ASFC_STATE_MACHINE
+            ):
+                violations.append(
+                    SptTxnViolation(
+                        AND_SPT_BRIDGE_PARITY_MISMATCH,
+                        "/aos_asfc_serialization_fencing_ref/android17_plane_mappings/synchronous_revocation_binding",
+                        "mapeamento de SYNCHRONOUS_AUTHORITATIVE (P2/P4) para AUTHORITY_STATE_MACHINE divergente",
+                    )
+                )
+
+        asfc_locks = asfc_ref.get("epistemic_locks")
+        if (
+            not isinstance(asfc_locks, dict)
+            or asfc_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
+            or asfc_locks.get("IMPLEMENTATION") != "IMPLEMENTATION_NOT_AUTHORIZED"
+        ):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/epistemic_locks",
+                    "epistemic_locks em aos_asfc_serialization_fencing_ref deve preservar "
+                    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED e IMPLEMENTATION_NOT_AUTHORIZED",
+                )
+            )
 
     return violations
 
@@ -1093,6 +1332,8 @@ def verify_payload_dict(
     bridge_mapping: dict[str, Any],
     aos_auth_schema: dict[str, Any],
     aos_pqc_schema: dict[str, Any],
+    aos_asfc_schema: dict[str, Any] | None = None,
+    repo_root: Path = REPO_ROOT_DEFAULT,
     evaluation_date: str | None = None,
     spt_schema_path: str = DEFAULT_SPT_SCHEMA_REL.as_posix(),
     spt_schema_sha256: str = "",
@@ -1111,7 +1352,14 @@ def verify_payload_dict(
         spt_schema, aos_auth_schema, aos_pqc_schema
     )
     violations.extend(
-        validate_bridge_parity(bridge_mapping, spt_schema, aos_auth_schema, aos_pqc_schema)
+        validate_bridge_parity(
+            bridge_mapping,
+            spt_schema,
+            aos_auth_schema,
+            aos_pqc_schema,
+            aos_asfc_schema,
+            repo_root=repo_root,
+        )
     )
 
     if _HAS_JSONSCHEMA and Draft202012Validator is not None:
@@ -1184,6 +1432,7 @@ def verify_payload_file(
     bridge_mapping, br_sha = load_strict_json_file(br_path)
     aos_auth_schema, auth_sha = load_strict_json_file(auth_path)
     aos_pqc_schema, pqc_sha = load_strict_json_file(pqc_path)
+    aos_asfc_schema, _ = load_strict_json_file(repo_root / DEFAULT_AOS_ASFC_SCHEMA_REL)
     payload, _ = load_strict_json_file(payload_path)
 
     return verify_payload_dict(
@@ -1192,6 +1441,8 @@ def verify_payload_file(
         bridge_mapping=bridge_mapping,
         aos_auth_schema=aos_auth_schema,
         aos_pqc_schema=aos_pqc_schema,
+        aos_asfc_schema=aos_asfc_schema,
+        repo_root=repo_root,
         evaluation_date=evaluation_date,
         spt_schema_path=spt_path.as_posix(),
         spt_schema_sha256=spt_sha,
@@ -1313,7 +1564,7 @@ def run_self_test(
     bridge_path: Path | None = None,
     repo_root: Path = REPO_ROOT_DEFAULT,
 ) -> SptTxnVerificationResult:
-    """Executa >= 10 vetores determinísticos offline (2 positivos pré/pós-corte + 12 negativos)."""
+    """Executa >= 10 vetores determinísticos offline (2 positivos pré/pós-corte + 13 negativos)."""
     spt_path, br_path, auth_path, pqc_path = _resolve_paths(
         schema_path=schema_path,
         bridge_path=bridge_path,
@@ -1323,6 +1574,7 @@ def run_self_test(
     bridge_mapping, br_sha = load_strict_json_file(br_path)
     aos_auth_schema, auth_sha = load_strict_json_file(auth_path)
     aos_pqc_schema, pqc_sha = load_strict_json_file(pqc_path)
+    aos_asfc_schema, _ = load_strict_json_file(repo_root / DEFAULT_AOS_ASFC_SCHEMA_REL)
 
     _, status_locks = _validate_spt_schema_and_aos_refs(spt_schema, aos_auth_schema, aos_pqc_schema)
 
@@ -1338,6 +1590,8 @@ def run_self_test(
             bridge_mapping=bridge_override if bridge_override is not None else bridge_mapping,
             aos_auth_schema=aos_auth_schema,
             aos_pqc_schema=aos_pqc_schema,
+            aos_asfc_schema=aos_asfc_schema,
+            repo_root=repo_root,
             evaluation_date=eval_date,
             spt_schema_path=spt_path.as_posix(),
             spt_schema_sha256=spt_sha,
@@ -1525,27 +1779,33 @@ def run_self_test(
         )
     )
 
-    # 12. Negativo 10: arguments_digest degenerado (all-zero SHA-256)
-    bad_zero_digest = _sample_valid_spt_payload()
-    bad_zero_digest["arguments_digest"] = f"sha256:{'0' * 64}"
-    n10_ok, n10_codes = _run_payload_case(bad_zero_digest, eval_date="2027-12-31")
+    # 12. Negativo 10: deriva/mutação na referência read-only ASFC-v0.1 do bridge mapping
+    tampered_asfc_bridge = copy.deepcopy(bridge_mapping)
+    tampered_asfc_bridge["aos_asfc_serialization_fencing_ref"]["canonical_asfc_schema_mutated"] = (
+        True
+    )
+    n10_ok, n10_codes = _run_payload_case(
+        _sample_valid_spt_payload(algorithm="ML-DSA-65", with_pqc_compliance=True),
+        eval_date="2028-01-01",
+        bridge_override=tampered_asfc_bridge,
+    )
     vectors.append(
         _evaluate_self_test_vector(
-            name="negative_degenerate_all_zero_arguments_digest",
+            name="negative_asfc_v01_bridge_ref_drift",
             expected_valid=False,
-            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
             observed_valid=n10_ok,
             observed_codes=n10_codes,
         )
     )
 
-    # 13. Negativo 11: nonce degenerado composto exclusivamente por zeros
-    bad_zero_nonce = _sample_valid_spt_payload()
-    bad_zero_nonce["nonce"] = "0" * 32
-    n11_ok, n11_codes = _run_payload_case(bad_zero_nonce, eval_date="2027-12-31")
+    # 13. Negativo 11: arguments_digest degenerado (all-zero SHA-256)
+    bad_zero_digest = _sample_valid_spt_payload()
+    bad_zero_digest["arguments_digest"] = f"sha256:{'0' * 64}"
+    n11_ok, n11_codes = _run_payload_case(bad_zero_digest, eval_date="2027-12-31")
     vectors.append(
         _evaluate_self_test_vector(
-            name="negative_degenerate_all_zero_nonce",
+            name="negative_degenerate_all_zero_arguments_digest",
             expected_valid=False,
             expected_codes=(AND_SPT_SCHEMA_ERROR,),
             observed_valid=n11_ok,
@@ -1553,14 +1813,13 @@ def run_self_test(
         )
     )
 
-    # 14. Negativo 12: contradição decision=ALLOW com denial_reason não nulo
-    bad_allow_denial = _sample_valid_spt_payload()
-    bad_allow_denial["decision"] = "ALLOW"
-    bad_allow_denial["denial_reason"] = "DENIED_BY_POLICY"
-    n12_ok, n12_codes = _run_payload_case(bad_allow_denial, eval_date="2027-12-31")
+    # 14. Negativo 12: nonce degenerado composto exclusivamente por zeros
+    bad_zero_nonce = _sample_valid_spt_payload()
+    bad_zero_nonce["nonce"] = "0" * 32
+    n12_ok, n12_codes = _run_payload_case(bad_zero_nonce, eval_date="2027-12-31")
     vectors.append(
         _evaluate_self_test_vector(
-            name="negative_allow_with_non_null_denial_reason",
+            name="negative_degenerate_all_zero_nonce",
             expected_valid=False,
             expected_codes=(AND_SPT_SCHEMA_ERROR,),
             observed_valid=n12_ok,
@@ -1568,6 +1827,20 @@ def run_self_test(
         )
     )
 
+    # 15. Negativo 13: contradição decision=ALLOW com denial_reason não nulo
+    bad_allow_denial = _sample_valid_spt_payload()
+    bad_allow_denial["decision"] = "ALLOW"
+    bad_allow_denial["denial_reason"] = "DENIED_BY_POLICY"
+    n13_ok, n13_codes = _run_payload_case(bad_allow_denial, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_allow_with_non_null_denial_reason",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n13_ok,
+            observed_codes=n13_codes,
+        )
+    )
     self_test_violations: list[SptTxnViolation] = []
     for vec in vectors:
         if not vec.passed:

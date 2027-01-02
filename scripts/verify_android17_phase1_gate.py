@@ -166,6 +166,9 @@ FORBIDDEN_DEVICE_SOC_TOKENS: tuple[str, ...] = (
     "tensor",
     "snapdragon",
     "mediatek",
+    "gm45k",
+    "grizzly",
+    "malibu",
 )
 
 FORBIDDEN_SOC_OR_GKI_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

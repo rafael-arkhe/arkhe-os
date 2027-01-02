@@ -28,9 +28,11 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import _strict_json_f01 as strict_json_f01  # noqa: E402
 import verify_arkhe_hardware_contracts as verifier  # noqa: E402
 
 SCRIPT_PATH = REPO_ROOT / "scripts/verify_arkhe_hardware_contracts.py"
+STRICT_JSON_HELPER_PATH = REPO_ROOT / "scripts/_strict_json_f01.py"
 TEST_PATH = Path(__file__).resolve()
 WORKFLOW_PATH = REPO_ROOT / ".github/workflows/contracts-guard.yml"
 SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
@@ -55,7 +57,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         return tmp_root
 
     def test_verifier_and_tests_contain_zero_assert_statements(self) -> None:
-        for path in (SCRIPT_PATH, TEST_PATH):
+        for path in (SCRIPT_PATH, STRICT_JSON_HELPER_PATH, TEST_PATH):
             source = path.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=path.as_posix())
             assert_nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
@@ -94,7 +96,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
-        self.assertGreaterEqual(summary["cases_total"], 23)
+        self.assertGreaterEqual(summary["cases_total"], 25)
 
         cases_by_name = {entry["case"]: entry for entry in summary["cases"]}
         for sectoral_case in (
@@ -131,6 +133,17 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             self.assertEqual(
                 cases_by_name[fixed_len_case]["expected_code"],
                 verifier.VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            )
+
+        for strict_json_case in (
+            "strict_json_f01_non_finite_nan",
+            "strict_json_f01_nfc_key_collision",
+        ):
+            self.assertIn(strict_json_case, cases_by_name)
+            self.assertTrue(cases_by_name[strict_json_case]["rejected_fail_closed"])
+            self.assertEqual(
+                cases_by_name[strict_json_case]["expected_code"],
+                "INVALID_JSON_DOCUMENT",
             )
 
     def test_partner_package_digest_description_uses_hardware_c14n_profile(self) -> None:
@@ -455,6 +468,81 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
                         validator.is_valid(long_val),
                         f"{rel_path}#/{pointer}: valor longo deve ser rejeitado",
                     )
+
+    def test_load_json_strict_rejects_f01_vectors_fail_closed(self) -> None:
+        f01_vectors: tuple[tuple[str, str, str], ...] = (
+            ("nan_constant", '{"value": NaN}', "JSON_NON_FINITE"),
+            ("infinity_constant", '{"value": Infinity}', "JSON_NON_FINITE"),
+            ("ieee754_overflow_1e309", '{"value": 1e309}', "JSON_NON_FINITE"),
+            (
+                "unicode_nfc_key_collision",
+                r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+                "JSON_NFC_KEY_COLLISION",
+            ),
+            ("utf8_surrogate_ud800", r'{"bad": "\uD800"}', "JSON_UTF8_SURROGATE"),
+            ("duplicate_literal_key", '{"a": 1, "a": 2}', "JSON_DUPLICATE_KEY"),
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            for case_name, raw_payload, expected_code in f01_vectors:
+                with self.subTest(case=case_name):
+                    bad_path = tmp_root / f"{case_name}.json"
+                    bad_path.write_text(raw_payload, encoding="utf-8")
+                    with self.assertRaises(ValueError) as ctx:
+                        verifier._load_json_strict(bad_path)
+                    self.assertIn(expected_code, str(ctx.exception))
+
+            non_object_path = tmp_root / "non_object_root.json"
+            non_object_path.write_text("[1, 2, 3]", encoding="utf-8")
+            with self.subTest(case="non_object_root"):
+                with self.assertRaises(ValueError):
+                    verifier._load_json_strict(non_object_path)
+
+    def test_load_json_strict_uses_f01_ssot_and_rejects_non_f01_payloads(self) -> None:
+        self.assertFalse(
+            hasattr(verifier, "_reject_duplicate_keys"),
+            "_reject_duplicate_keys deve ser removido após migração para _strict_json_f01.",
+        )
+
+        poisoned_cases: tuple[tuple[str, str, str], ...] = (
+            ("duplicate_key", '{"a": 1, "a": 2}', strict_json_f01.CODE_JSON_DUPLICATE_KEY),
+            (
+                "nfc_key_collision",
+                r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+                strict_json_f01.CODE_JSON_NFC_KEY_COLLISION,
+            ),
+            ("nan_constant", '{"v": NaN}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("infinity_constant", '{"v": Infinity}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("neg_infinity_constant", '{"v": -Infinity}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("float_overflow_pos", '{"v": 1e309}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("float_overflow_neg", '{"v": -1e309}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("utf8_surrogate_value", r'{"v": "\ud800"}', strict_json_f01.CODE_JSON_UTF8_SURROGATE),
+            ("utf8_surrogate_key", r'{"\udfff": 1}', strict_json_f01.CODE_JSON_UTF8_SURROGATE),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            for case_name, raw_payload, expected_code in poisoned_cases:
+                with self.subTest(case=case_name):
+                    probe_file = tmp_root / f"{case_name}.json"
+                    probe_file.write_text(raw_payload, encoding="utf-8")
+                    with self.assertRaises(strict_json_f01.StrictJsonF01Error) as ctx:
+                        verifier._load_json_strict(probe_file)
+                    self.assertEqual(ctx.exception.code, expected_code)
+
+        for case_name, raw_payload in (
+            ("nan_contract_mutation", '{"_f01_nan_probe": NaN}\n'),
+            ("nfc_collision_contract_mutation", '{"caf\\u00e9": 1, "cafe\\u0301": 2}\n'),
+        ):
+            with self.subTest(e2e_case=case_name):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_root = self._stage_clean_workspace(tmp_dir)
+                    target = tmp_root / verifier.CANONICALIZATION_PROFILE_REL
+                    target.write_text(raw_payload, encoding="utf-8")
+                    report = verifier.verify_hardware_contracts(tmp_root)
+                    self.assertFalse(report.passed)
+                    codes = {v.code for v in report.violations}
+                    self.assertIn("INVALID_JSON_DOCUMENT", codes)
 
 
 if __name__ == "__main__":

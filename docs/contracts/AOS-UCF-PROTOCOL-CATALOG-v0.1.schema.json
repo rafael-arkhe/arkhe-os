@@ -52,6 +52,7 @@
     "protocols",
     "taxonomic_corrections",
     "iot_telemetry_cases",
+    "external_integration_cases",
     "homologation_model",
     "universal_adapter_requirements"
   ],
@@ -118,6 +119,15 @@
         "$ref": "#/$defs/IotTelemetryCase"
       },
       "description": "Os 5 casos normativos de IoT e telemetria sem colapso de IDENTITY_BINDING_RECORD nem AOS-CAUSALITY-001."
+    },
+    "external_integration_cases": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/ExternalIntegrationCase"
+      },
+      "description": "Os 3 casos normativos de integração externa sob AOS-INTENT-001 (gateways de pagamento, provedores fiscais SEFAZ/prefeituras e APIs de postagem em redes sociais) com K_idem, Transactional Outbox, NO_BLIND_RETRY, limites de taxa e sem colapso de identidade, causalidade ou autoridade."
     },
     "homologation_model": {
       "$ref": "#/$defs/HomologationModel",
@@ -1291,6 +1301,111 @@
           "const": true
         },
         "ack_implies_verified": {
+          "type": "boolean",
+          "const": false
+        },
+        "grants_arkhe_authority": {
+          "type": "boolean",
+          "const": false
+        },
+        "fail_closed_rule": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "ExternalIntegrationCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "title",
+        "domain",
+        "protocol_ids",
+        "operation_classes",
+        "intent_contract",
+        "requires_k_idem_and_outbox",
+        "ack_implies_finalized_or_published",
+        "retry_policy",
+        "enforces_rate_limits",
+        "identity_binding_contract",
+        "identity_binding_record_type",
+        "collapses_identity_binding",
+        "causality_contract",
+        "collapses_causality",
+        "grants_arkhe_authority",
+        "fail_closed_rule"
+      ],
+      "properties": {
+        "case_id": {
+          "type": "string",
+          "pattern": "^EXT-INT-00[1-3]$"
+        },
+        "title": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "domain": {
+          "type": "string",
+          "enum": [
+            "PAYMENT_GATEWAY",
+            "FISCAL_PROVIDER_BR",
+            "SOCIAL_POSTING_API"
+          ]
+        },
+        "protocol_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^UCF-(NET|API|MSG|P2P|ID|STO|OT|HPC|OBS|FIN|TEL)-[0-9]{3}$"
+          }
+        },
+        "operation_classes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/RiskClass"
+          }
+        },
+        "intent_contract": {
+          "type": "string",
+          "const": "AOS-INTENT-001"
+        },
+        "requires_k_idem_and_outbox": {
+          "type": "boolean",
+          "const": true
+        },
+        "ack_implies_finalized_or_published": {
+          "type": "boolean",
+          "const": false
+        },
+        "retry_policy": {
+          "type": "string",
+          "const": "NO_BLIND_RETRY"
+        },
+        "enforces_rate_limits": {
+          "type": "boolean",
+          "const": true
+        },
+        "identity_binding_contract": {
+          "type": "string",
+          "const": "AOS-IDENTITY-BINDING-001"
+        },
+        "identity_binding_record_type": {
+          "type": "string",
+          "const": "IDENTITY_BINDING_RECORD"
+        },
+        "collapses_identity_binding": {
+          "type": "boolean",
+          "const": false
+        },
+        "causality_contract": {
+          "type": "string",
+          "const": "AOS-CAUSALITY-001"
+        },
+        "collapses_causality": {
           "type": "boolean",
           "const": false
         },

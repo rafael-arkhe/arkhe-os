@@ -53,6 +53,12 @@ def _violation_codes(report: verifier.VerificationReport) -> set[str]:
     return {v.code for v in report.violations}
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção fail-closed imune a `python3 -O`."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _run_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-O", str(SCRIPT_PATH), *args],
@@ -402,18 +408,21 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
     wss_doc_path = REPO_ROOT / verifier.DEFAULT_WSS_CONTRACT_DOC_REL
     wss_conformance_path = REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
     asi_conformance_path = REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
+    ersc_path = REPO_ROOT / verifier.DEFAULT_ERSC_SCHEMA_REL
 
     assert homologation_path.is_file(), f"consumidor ausente: {homologation_path}"
     assert evidence_path.is_file(), f"consumidor ausente: {evidence_path}"
     assert wss_doc_path.is_file(), f"consumidor ausente: {wss_doc_path}"
     assert wss_conformance_path.is_file(), f"consumidor ausente: {wss_conformance_path}"
     assert asi_conformance_path.is_file(), f"consumidor ausente: {asi_conformance_path}"
+    assert ersc_path.is_file(), f"consumidor ausente: {ersc_path}"
 
     homologation_schema, _ = verifier.load_strict_json_file(homologation_path)
     evidence_schema, _ = verifier.load_strict_json_file(evidence_path)
     wss_doc, _ = verifier.load_text_file(wss_doc_path)
     wss_conformance_doc, _ = verifier.load_text_file(wss_conformance_path)
     asi_conformance_schema, _ = verifier.load_strict_json_file(asi_conformance_path)
+    ersc_schema, _ = verifier.load_strict_json_file(ersc_path)
 
     assert (
         homologation_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY]
@@ -438,15 +447,25 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
     assert "ML-DSA-65" in wss_conformance_doc
     assert "legacy-use" in wss_conformance_doc
     assert "legacy-provenance" in wss_conformance_doc
-    assert (
+    _require(
+        ersc_schema["x-arkhe-contract"][verifier.PQC_POLICY_CROSS_REF_KEY] == verifier.CONTRACT_ID,
+        "ERSC x-arkhe-contract must reference AOS-PQC-TRANSITION-POLICY-v0.1",
+    )
+    _require(
+        ersc_schema["x-arkhe-contract"]["pqc_cutoff_date"] == verifier.CUTOFF_DATE,
+        "ERSC x-arkhe-contract must pin pqc_cutoff_date 2028-01-01",
+    )
+    _require(
         verifier.validate_impacted_contract_references(
             homologation_schema,
             evidence_schema,
             wss_doc,
             wss_conformance_doc,
             asi_conformance_schema,
+            ersc_schema,
         )
-        == ()
+        == (),
+        "validate_impacted_contract_references must pass with canonical ERSC schema",
     )
 
     proc_ok = _run_cli_optimized("--check-schema", "--json")
@@ -529,6 +548,7 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
     asi_conformance_schema, _ = verifier.load_strict_json_file(
         REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
     )
+    ersc_schema, _ = verifier.load_strict_json_file(REPO_ROOT / verifier.DEFAULT_ERSC_SCHEMA_REL)
 
     # 1. Contrato canônico válido passa na API direta e via CLI sob python3 -O.
     assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_conformance_doc) is not None
@@ -541,6 +561,7 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
             wss_doc,
             wss_conformance_doc,
             asi_conformance_schema,
+            ersc_schema,
         )
         == ()
     )
@@ -649,6 +670,7 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
     asi_conformance_path = REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
     assert asi_conformance_path.is_file(), f"consumidor ASI ausente: {asi_conformance_path}"
     asi_conformance_schema, _ = verifier.load_strict_json_file(asi_conformance_path)
+    ersc_schema, _ = verifier.load_strict_json_file(REPO_ROOT / verifier.DEFAULT_ERSC_SCHEMA_REL)
 
     # 1. Vínculo canônico válido passa na API direta.
     assert (
@@ -658,6 +680,7 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
             wss_doc,
             wss_conformance_doc,
             asi_conformance_schema,
+            ersc_schema,
         )
         == ()
     )
@@ -733,3 +756,132 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
     )
     assert "negative_asi_conformance_schema_cutoff_date_drift" in case_ids
     assert case_ids["negative_asi_conformance_schema_cutoff_date_drift"]["passed"] is True
+
+
+def test_rejects_missing_pqc_binding_or_drift_in_ersc_contract(tmp_path: Path) -> None:
+    """Teste consumidor bidirecional fail-closed (-O): exige vínculo PQC em ERSC-v0.1."""
+    _require(
+        verifier.ERSC_CONTRACT_ID in verifier.REQUIRED_IMPACTED_CONTRACTS,
+        "ERSC-v0.1 ausente em REQUIRED_IMPACTED_CONTRACTS",
+    )
+    _require(
+        verifier.ERSC_CONTRACT_ID in verifier.EXPECTED_X_AOS_LISTS["related_contracts"],
+        "ERSC-v0.1 ausente em EXPECTED_X_AOS_LISTS['related_contracts']",
+    )
+
+    homologation_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_HOMOLOGATION_SCHEMA_REL
+    )
+    evidence_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_EVIDENCE_SCHEMA_REL
+    )
+    wss_doc, _ = verifier.load_text_file(REPO_ROOT / verifier.DEFAULT_WSS_CONTRACT_DOC_REL)
+    wss_conformance_doc, _ = verifier.load_text_file(
+        REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
+    )
+    asi_conformance_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
+    )
+    ersc_path = REPO_ROOT / verifier.DEFAULT_ERSC_SCHEMA_REL
+    _require(ersc_path.is_file(), f"consumidor ERSC-v0.1 ausente: {ersc_path}")
+    ersc_schema, _ = verifier.load_strict_json_file(ersc_path)
+
+    # 1. Vínculo canônico válido passa na API direta e no CLI sob python3 -O.
+    _require(
+        verifier.validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_doc,
+            wss_conformance_doc,
+            asi_conformance_schema,
+            ersc_schema,
+        )
+        == (),
+        "vínculo canônico ERSC-v0.1 <-> PQC não deve gerar violações",
+    )
+
+    # 2. Negativos via CLI --ersc-schema sob python3 -O.
+    def _assert_ersc_mutation_rejected(name: str, mutated: dict[str, Any]) -> None:
+        mutated_path = tmp_path / f"{name}.schema.json"
+        mutated_path.write_text(json.dumps(mutated, indent=2), encoding="utf-8")
+        proc = _run_cli_optimized("--ersc-schema", str(mutated_path), "--check-schema", "--json")
+        _require(proc.returncode == 1, f"mutação ERSC {name!r} deveria falhar fechado")
+        codes = {item["code"] for item in json.loads(proc.stdout)["violations"]}
+        _require(
+            verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in codes,
+            f"mutação ERSC {name!r} deve emitir {verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING}: {codes}",
+        )
+
+    missing_ref = copy.deepcopy(ersc_schema)
+    missing_ref["x-arkhe-contract"].pop(verifier.PQC_POLICY_CROSS_REF_KEY, None)
+    _assert_ersc_mutation_rejected("ersc_missing_pqc_ref", missing_ref)
+
+    cutoff_drift = copy.deepcopy(ersc_schema)
+    cutoff_drift["x-arkhe-contract"]["pqc_cutoff_date"] = "2099-01-01"
+    _assert_ersc_mutation_rejected("ersc_cutoff_drift", cutoff_drift)
+
+    missing_readonly_enum = copy.deepcopy(ersc_schema)
+    missing_readonly_enum["$defs"]["ReadonlyContractRef"]["properties"]["contract_id"]["enum"] = [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001",
+        "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+    ]
+    _assert_ersc_mutation_rejected("ersc_missing_readonly_enum", missing_readonly_enum)
+
+    missing_prov_pqc = copy.deepcopy(ersc_schema)
+    missing_prov_pqc["$defs"]["ProvenanceBinding"]["properties"].pop(
+        "pqc_transition_policy_id", None
+    )
+    _assert_ersc_mutation_rejected("ersc_missing_provenance_pqc", missing_prov_pqc)
+
+    missing_adk_pqc = copy.deepcopy(ersc_schema)
+    missing_adk_pqc["$defs"]["AdkControls"]["properties"].pop("pqc_transition_policy_ref", None)
+    _assert_ersc_mutation_rejected("ersc_missing_adk_pqc", missing_adk_pqc)
+
+    # 3. Negativo: arquivo ERSC ausente e chamada direta com ersc_schema=None.
+    missing_file_proc = _run_cli_optimized(
+        "--ersc-schema", str(tmp_path / "nonexistent_ersc.schema.json"), "--check-schema", "--json"
+    )
+    _require(missing_file_proc.returncode == 1, "arquivo ERSC ausente deve falhar fechado")
+    _require(
+        verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING
+        in {item["code"] for item in json.loads(missing_file_proc.stdout)["violations"]},
+        "arquivo ERSC ausente deve emitir IMPACTED_CONTRACT_CROSS_REF_MISSING",
+    )
+
+    direct_missing_ersc = verifier.validate_impacted_contract_references(
+        homologation_schema,
+        evidence_schema,
+        wss_doc,
+        wss_conformance_doc,
+        asi_conformance_schema,
+        None,
+    )
+    _require(
+        verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {v.code for v in direct_missing_ersc},
+        "ersc_schema=None deve falhar fechado com IMPACTED_CONTRACT_CROSS_REF_MISSING",
+    )
+
+    # 4. Autoteste sob python3 -O inclui e aprova mutações negativas do consumidor ERSC-v0.1.
+    proc_self_test = _run_cli_optimized("--self-test", "--json")
+    _require(proc_self_test.returncode == 0, f"--self-test falhou: {proc_self_test.stderr}")
+    self_test_payload = json.loads(proc_self_test.stdout)
+    _require(self_test_payload["passed"] is True, "--self-test deve retornar passed=True")
+    case_ids = {case["case_id"]: case for case in self_test_payload["self_test_summary"]["cases"]}
+    for expected_case in (
+        "negative_ersc_schema_missing_pqc_policy_ref",
+        "negative_ersc_schema_cutoff_date_drift",
+        "negative_ersc_schema_provenance_binding_missing_pqc_ref",
+        "negative_ersc_schema_adk_controls_missing_pqc_ref",
+    ):
+        _require(expected_case in case_ids, f"caso ausente no --self-test: {expected_case}")
+        _require(
+            case_ids[expected_case]["passed"] is True,
+            f"caso falhou no --self-test: {expected_case}",
+        )
+        _require(
+            case_ids[expected_case]["expected_code"]
+            == verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+            f"expected_code divergente para {expected_case}",
+        )

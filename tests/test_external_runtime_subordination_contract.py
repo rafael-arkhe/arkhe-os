@@ -306,9 +306,12 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
             "adk_controls": {
                 "tool_confirmation_satisfies_human_boundary": False,
                 "hmac_plugin_substitutes_aos_auth_allowed": False,
+                "hmac_plugin_satisfies_pqc_transition_policy": False,
                 "in_memory_revocation_cache_sufficient": False,
                 "workflow_and_resume_blindspot_mitigation_required": True,
                 "kms_revocation_revalidation_required": True,
+                "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
+                "pqc_cutoff_date": "2028-01-01",
                 "blindspot_contexts": ["Workflow", "resume"],
             }
         }
@@ -486,6 +489,10 @@ def _make_valid_record(
             "provenance_contract_id": (
                 "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
             ),
+            "pqc_transition_policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+            "pqc_cutoff_date": "2028-01-01",
+            "signature_profile": "HYBRID_ED25519_ML_DSA_65",
+            "post_cutoff_isolated_ed25519_sign_allowed": False,
         },
         "profile_specific_controls": _make_profile_controls(profile_id),
         "readonly_contract_refs": {
@@ -519,6 +526,15 @@ def _make_valid_record(
                     "schema_id": (
                         "https://arkhe.computer/schemas/aos/v0.1/"
                         "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+                    ),
+                    "relation": "READ_ONLY_REFERENCE",
+                },
+                {
+                    "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+                    "schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+                    "schema_id": (
+                        "https://arkhe.computer/schemas/aos/v1/"
+                        "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
                     ),
                     "relation": "READ_ONLY_REFERENCE",
                 },
@@ -928,6 +944,26 @@ def test_ersc_i06_i07_egress_identity_and_provenance_verifier_separation() -> No
                 d["provenance_binding"]["executor_identity_ref"],
             ),
         ),
+        (
+            "provenance_wrong_pqc_transition_policy_id",
+            lambda d: d["provenance_binding"].__setitem__(
+                "pqc_transition_policy_id", "AOS-PQC-LEGACY"
+            ),
+        ),
+        (
+            "provenance_wrong_pqc_cutoff_date",
+            lambda d: d["provenance_binding"].__setitem__("pqc_cutoff_date", "2029-01-01"),
+        ),
+        (
+            "provenance_unknown_signature_profile_alias",
+            lambda d: d["provenance_binding"].__setitem__("signature_profile", "Ed25519"),
+        ),
+        (
+            "provenance_post_cutoff_isolated_ed25519_sign_allowed_true",
+            lambda d: d["provenance_binding"].__setitem__(
+                "post_cutoff_isolated_ed25519_sign_allowed", True
+            ),
+        ),
     )
     for label, mutator in mutations:
         candidate = copy.deepcopy(_make_valid_record(profile_id="SSH_GATEWAY"))
@@ -1061,6 +1097,27 @@ def test_ersc_i08_profile_specific_controls_discrimination_and_hardening() -> No
             "adk_in_memory_revocation_cache_sufficient_true",
             lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
                 "in_memory_revocation_cache_sufficient", True
+            ),
+        ),
+        (
+            "ADK",
+            "adk_hmac_plugin_satisfies_pqc_transition_policy_true",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "hmac_plugin_satisfies_pqc_transition_policy", True
+            ),
+        ),
+        (
+            "ADK",
+            "adk_wrong_pqc_transition_policy_ref",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "pqc_transition_policy_ref", "AOS-PQC-LEGACY"
+            ),
+        ),
+        (
+            "ADK",
+            "adk_wrong_pqc_cutoff_date",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "pqc_cutoff_date", "2030-01-01"
             ),
         ),
         (
@@ -1418,6 +1475,23 @@ def test_ersc_i09_i10_epistemic_locks_additional_properties_timestamp_and_tamper
         (
             "gate_g0_mutation_allowed_true",
             lambda d: d["readonly_contract_refs"].__setitem__("gate_g0_mutation_allowed", True),
+        ),
+        (
+            "readonly_contract_refs_missing_pqc_policy",
+            lambda d: d["readonly_contract_refs"].__setitem__(
+                "contracts",
+                [
+                    ref
+                    for ref in d["readonly_contract_refs"]["contracts"]
+                    if ref["contract_id"] != "AOS-PQC-TRANSITION-POLICY-v0.1"
+                ],
+            ),
+        ),
+        (
+            "readonly_contract_refs_pqc_policy_mutable_relation",
+            lambda d: d["readonly_contract_refs"]["contracts"][4].__setitem__(
+                "relation", "MUTABLE_REFERENCE"
+            ),
         ),
         (
             "authority_eligible_true",

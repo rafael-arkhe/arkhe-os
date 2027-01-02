@@ -344,6 +344,35 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertIsNone(SHA256_PREFIXED_RE.match(valid_digest + "\r\n"))
         self.assertNotRegex(trailing_nl_digest, SHA256_PREFIXED_RE)
 
+    def test_load_json_strict_rejects_f01_vectors_fail_closed(self) -> None:
+        f01_vectors: tuple[tuple[str, str, str], ...] = (
+            ("nan_constant", '{"value": NaN}', "JSON_NON_FINITE"),
+            ("infinity_constant", '{"value": Infinity}', "JSON_NON_FINITE"),
+            ("ieee754_overflow_1e309", '{"value": 1e309}', "JSON_NON_FINITE"),
+            (
+                "unicode_nfc_key_collision",
+                r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+                "JSON_NFC_KEY_COLLISION",
+            ),
+            ("utf8_surrogate_ud800", r'{"bad": "\uD800"}', "JSON_UTF8_SURROGATE"),
+            ("duplicate_literal_key", '{"a": 1, "a": 2}', "JSON_DUPLICATE_KEY"),
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            for case_name, raw_payload, expected_code in f01_vectors:
+                with self.subTest(case=case_name):
+                    bad_path = tmp_root / f"{case_name}.json"
+                    bad_path.write_text(raw_payload, encoding="utf-8")
+                    with self.assertRaises(ValueError) as ctx:
+                        verifier._load_json_strict(bad_path)
+                    self.assertIn(expected_code, str(ctx.exception))
+
+            non_object_path = tmp_root / "non_object_root.json"
+            non_object_path.write_text("[1, 2, 3]", encoding="utf-8")
+            with self.subTest(case="non_object_root"):
+                with self.assertRaises(ValueError):
+                    verifier._load_json_strict(non_object_path)
+
 
 if __name__ == "__main__":
     unittest.main()

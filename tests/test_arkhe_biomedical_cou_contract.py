@@ -1442,3 +1442,15 @@ def test_cou_rejects_synthetic_achieved_b3_plus_and_origin_conflict() -> None:
         "Camada 3 deveria rejeitar is_synthetic=True com evidence_origin=PROSPECTIVE_REAL "
         f"(obtido {conflict_codes})"
     )
+
+
+def test_cou_l1_draft202012_validator_natively_rejects_trailing_newline_in_utc_timestamp() -> None:
+    """Paridade nativa Gate G3: falha se minLength/maxLength=30 for removido de UtcTimestampNanoseconds."""
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    payload = _valid_cou_payload(created_at="2026-12-30T14:25:36.123456789Z\n")
+    l1_errors = list(cou_validator.iter_errors(payload))
+    assert l1_errors, (
+        "Draft202012Validator deve rejeitar nativamente trailing \\n em UtcTimestampNanoseconds"
+    )

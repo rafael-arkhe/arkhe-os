@@ -14,11 +14,11 @@
     "immutable_schema_ids": {
       "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json": {
         "path": "docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json",
-        "sha256": "sha256:5e67719fd116d0bc3a86cef511aa4ef89d432dd9c6b2684dd62a22eb1598ed77"
+        "sha256": "sha256:f6ae3c86196f6eeb2102a83f5b1e844dc9582a2e9e3db18ad6c004df0d5401b7"
       },
       "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json": {
         "path": "docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json",
-        "sha256": "sha256:78a5ce11c793207c2486e03d0ec5d7e50119ae33ba30cf4e6a0bc670a120819e"
+        "sha256": "sha256:4df749203617f1c2964c5728eea9d7e8540b02dcb3e82c2cdf63bc922b7fc900"
       }
     },
     "artifacts": [
@@ -46,7 +46,7 @@
         "kind": "JSON_SCHEMA_DRAFT_2020_12",
         "schema_id": "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json",
         "version": "0.2.0",
-        "sha256": "sha256:5e67719fd116d0bc3a86cef511aa4ef89d432dd9c6b2684dd62a22eb1598ed77",
+        "sha256": "sha256:f6ae3c86196f6eeb2102a83f5b1e844dc9582a2e9e3db18ad6c004df0d5401b7",
         "immutable": true
       },
       {
@@ -55,7 +55,7 @@
         "kind": "JSON_SCHEMA_DRAFT_2020_12",
         "schema_id": "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json",
         "version": "0.2.0-draft",
-        "sha256": "sha256:78a5ce11c793207c2486e03d0ec5d7e50119ae33ba30cf4e6a0bc670a120819e",
+        "sha256": "sha256:4df749203617f1c2964c5728eea9d7e8540b02dcb3e82c2cdf63bc922b7fc900",
         "immutable": true
       },
       {

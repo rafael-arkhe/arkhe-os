@@ -104,6 +104,8 @@
         },
         "auth_decision_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico da decisão de autorização."
         }
@@ -271,11 +273,15 @@
         },
         "parent_scope_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico do escopo de autoridade do agente pai."
         },
         "delegated_scope_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico do escopo atenuado delegado ao subagente."
         },
@@ -403,6 +409,8 @@
         },
         "plan_proposal_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico da proposta estruturada emitida pelo plano de raciocínio."
         },
@@ -553,6 +561,8 @@
         },
         "evidence_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico da evidência epistêmica considerada na calibração."
         },

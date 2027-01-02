@@ -720,5 +720,34 @@
       "test_ids": ["T-38"],
       "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
     }
+  ],
+  "mcp_2026_07_28_invariants": [
+    {
+      "id": "UCF-AI-I19",
+      "category": "mcp_protocol_duality",
+      "statement_pt_br": "O adaptador P10/MCP suporta a dualidade de handshake em stdio: método server/discover na era 2026-07-28 sem exigir initialize prévio, preservando retrocompatibilidade integral com initialize nas eras 2025-03-26 e 2024-11-05.",
+      "fail_closed_criterion": "Falha em responder server/discover sem initialize prévio, ou quebra de negociação initialize em 2025-03-26/2024-11-05, falha fechado na suíte P10.",
+      "expected_outcome": "STDIO_DUALITY_2026_07_28_AND_LEGACY_VERIFIED",
+      "related_contracts": ["USF-FND-003", "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs::mcp_2026_07_28_server_discover_duality_roots_guard_and_reference_impl_lock"
+    },
+    {
+      "id": "UCF-AI-I20",
+      "category": "mcp_roots_trust_boundary",
+      "statement_pt_br": "Roots MCP é depreciado na era 2026-07-28 e nunca constitui fronteira de confiança ou concessão de autoridade; allowlists de recursos e caminhos são impostas exclusivamente no servidor.",
+      "fail_closed_criterion": "Qualquer chamada roots/list, notifications/roots/list_changed ou injeção de parâmetro roots em initialize, server/discover, resources/read ou tools/call falha fechado com MCP_ROOTS_DEPRECATED_FAIL_CLOSED.",
+      "expected_outcome": "MCP_ROOTS_DEPRECATED_FAIL_CLOSED",
+      "related_contracts": ["AOS-AUTH-001", "USF-FND-003", "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs::mcp_2026_07_28_server_discover_duality_roots_guard_and_reference_impl_lock"
+    },
+    {
+      "id": "UCF-AI-I21",
+      "category": "epistemic_discipline",
+      "statement_pt_br": "Implementação de referência não equivale a prontidão de produção (reference_impl != production_ready), preservando as travas IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED até o fechamento de S0-S9.",
+      "fail_closed_criterion": "Qualquer tentativa de definir reference_impl_equals_production_ready = true ou remover IMPLEMENTATION_NOT_AUTHORIZED / FREEZE_NOT_AUTHORIZED falha fechado nos contratos UCF e no adaptador P10.",
+      "expected_outcome": "REFERENCE_IMPL_NOT_PRODUCTION_READY",
+      "related_contracts": ["USF-FND-003", "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs::p10_mcp_2026_07_28_discover_roots_and_reference_impl_locks_are_fail_closed"
+    }
   ]
 }

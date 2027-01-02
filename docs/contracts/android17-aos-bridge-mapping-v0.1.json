@@ -3,7 +3,7 @@
   "contract_id": "ANDROID17-AOS-BRIDGE-MAPPING-v0.1",
   "version": "0.1.0",
   "status": "SPECIFIED_VERIFIED_WITHIN_PARITY_SCOPE",
-  "description": "Mapeamento normativo fechado (fail-closed) que fecha a deriva contratual entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001 e a referência somente leitura a AOS-PQC-TRANSITION-POLICY-v0.1 sem alterar os contratos de dHi93Ie89Sc.",
+  "description": "Mapeamento normativo fechado (fail-closed) que fecha a deriva contratual entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001 e as referências somente leitura a AOS-PQC-TRANSITION-POLICY-v0.1 e ASFC-v0.1 sem alterar os contratos de dHi93Ie89Sc.",
   "canonical_contract_sources": {
     "source_loop_id": "dHi93Ie89Sc",
     "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
@@ -11,7 +11,8 @@
       "AOS-AUTH-001": "docs/contracts/AOS-AUTH-001.schema.json",
       "AOS-EFFECT-001": "docs/contracts/AOS-EFFECT-001.schema.json",
       "AOS-RECOVERY-001": "docs/contracts/AOS-RECOVERY-001.schema.json",
-      "AOS-PQC-TRANSITION-POLICY-v0.1": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+      "AOS-PQC-TRANSITION-POLICY-v0.1": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "ASFC-v0.1": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
     }
   },
   "verifier_cli": {
@@ -47,6 +48,33 @@
     "canonical_aos_pqc_schema_mutated": false,
     "spt_txn_schema_pqc_ref_aligned": true,
     "semantics": "Referência estritamente somente leitura à política aditiva AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01, Ed25519 deprecated até 2027-12-31 e disallowed para sign a partir de 2028-01-01, verify pós-corte restrita a legacy-use com legacy-provenance e perfis alvo Ed25519 + ML-DSA-65 e ML-DSA-65), sem mutar o schema canônico AOS-PQC-TRANSITION-POLICY-v0.1.schema.json e com referência PQC alinhada em android17-spt-txn-issuance-v0.1.schema.json."
+  },
+  "asfc_v01_ref": {
+    "target_contract": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+    "short_id": "ASFC-v0.1",
+    "delta_id": "RA-01.2",
+    "target_schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+    "target_schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+    "access_mode": "READ_ONLY",
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "canonical_asfc_schema_mutated": false,
+    "gate_g0_mutation_allowed": false,
+    "accepted_revocation_models": [
+      "SHARED_AUTHORITY_ORDER",
+      "SOURCE_PREPARE_AND_FENCE",
+      "AUTHORITY_INGESTION_ORDER"
+    ],
+    "rejected_revocation_models": {
+      "SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"
+    },
+    "epistemic_locks": {
+      "epistemic_status": "SPECIFIED_DRAFT",
+      "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+      "FORMAL_VERIFICATION": "NOT_PERFORMED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "semantics": "Referência estritamente somente leitura ao contrato fechado ASFC-v0.1 (ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1, Delta RA-01.2) cobrindo serialização de autoridade, modelos aceitos de revogação (rejeitando SNAPSHOT_ONLY), ExecutionFence (FENCING != ROLLBACK) e quarentena/reconciliação de EFFECT_STATE_UNKNOWN sem retry cego, preservando travas epistêmicas literais e sem mutar o schema canônico nem contratos Gate G0."
   },
   "epistemic_policy": {
     "fail_closed_default": true,

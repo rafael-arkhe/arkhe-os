@@ -623,7 +623,7 @@ LOCAL_INVARIANTS_BLOCK_RE = re.compile(
     r"<!--\s*BEGIN:\s*([A-Z0-9_-]*INVARIANTS)\s*-->(.*?)<!--\s*END:\s*\1\s*-->",
     re.DOTALL,
 )
-BARE_QG_INVARIANT_ID_RE = re.compile(r"^QG-I(?:0[1-9]|10)$")
+BARE_QG_INVARIANT_ID_RE = re.compile(r"\AQG-I(?:0[1-9]|10)\Z")
 
 
 def _extract_markdown_tables(content: str) -> list[list[list[str]]]:
@@ -677,7 +677,7 @@ def validate_no_qg_invariant_namespace_collision(repo_root: Path = REPO_ROOT) ->
             block_body = match.group(2)
             for row in _parse_markdown_table_rows(block_body):
                 cell_id = row[0].strip("*` ")
-                if BARE_QG_INVARIANT_ID_RE.match(cell_id):
+                if BARE_QG_INVARIANT_ID_RE.fullmatch(cell_id):
                     raise EpistemicGuardError(
                         f"colisão de namespace no bloco {block_name} de {sibling.name}: "
                         f"ID reservado {cell_id!r} redefinido fora de SRQ-v0.1"
@@ -687,7 +687,7 @@ def validate_no_qg_invariant_namespace_collision(repo_root: Path = REPO_ROOT) ->
             bare_ids = {
                 row[0].strip("*` ")
                 for row in table_rows
-                if row and BARE_QG_INVARIANT_ID_RE.match(row[0].strip("*` "))
+                if row and BARE_QG_INVARIANT_ID_RE.fullmatch(row[0].strip("*` "))
             }
             if len(bare_ids) >= 6:
                 raise EpistemicGuardError(
@@ -929,3 +929,15 @@ def test_srq_section_2_3_consolidated_ssot_without_split_brain(tmp_path: Path) -
         )
         with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
             validate_srq_section_2_3_consolidated_ssot(tmp_path)
+
+
+@pytest.mark.parametrize("suffix", ("\n", "\r\n"))
+def test_bare_qg_invariant_id_regex_rejects_trailing_newlines(suffix: str) -> None:
+    """Garante que BARE_QG_INVARIANT_ID_RE rejeita \\n e \\r\\n finais em modo fail-closed."""
+    if BARE_QG_INVARIANT_ID_RE.fullmatch("QG-I01") is None:
+        pytest.fail("FAIL_CLOSED: BARE_QG_INVARIANT_ID_RE deveria aceitar 'QG-I01' exato")
+    candidate = f"QG-I01{suffix}"
+    if BARE_QG_INVARIANT_ID_RE.fullmatch(candidate) is not None:
+        pytest.fail(f"FAIL_CLOSED: BARE_QG_INVARIANT_ID_RE.fullmatch aceitou {candidate!r}")
+    if BARE_QG_INVARIANT_ID_RE.match(candidate) is not None:
+        pytest.fail(f"FAIL_CLOSED: BARE_QG_INVARIANT_ID_RE.match aceitou {candidate!r}")

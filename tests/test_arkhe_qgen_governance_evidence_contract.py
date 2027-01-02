@@ -129,7 +129,7 @@ FORBIDDEN_TOKENS: tuple[str, ...] = (
     "ACTION_GATE_BYPASS=ALLOWED",
 )
 
-DIGEST_RE = re.compile(r"^(sha256|blake3):[0-9a-f]{64}$")
+DIGEST_RE = re.compile(r"\A(sha256|blake3):[0-9a-f]{64}\Z")
 
 DOMAINS_BEGIN = "<!-- BEGIN: QGEN-5-DOMAINS-MATRIX -->"
 DOMAINS_END = "<!-- END: QGEN-5-DOMAINS-MATRIX -->"
@@ -279,7 +279,7 @@ def evaluate_qgen_payload(
 
     for digest_field in ("input_digest", "execution_env_digest", "output_digest"):
         digest_val = payload.get(digest_field)
-        if not isinstance(digest_val, str) or not DIGEST_RE.match(digest_val):
+        if not isinstance(digest_val, str) or not DIGEST_RE.fullmatch(digest_val):
             reasons.append(f"INVALID_DIGEST:{digest_field}")
 
     # 2. Segregação QG-5 e trava HUMAN_GENOMIC_DATA=NOT_AUTHORIZED em v0.1 (QG-I05 / QG-I06)
@@ -701,3 +701,27 @@ def test_fail_closed_indeterminate_on_missing_required_field_or_integrity_trust_
     result_conflated = evaluate_qgen_payload(conflated, provenance_schema)
     assert result_conflated["verdict"] == "INDETERMINATE"
     assert "INTEGRITY_IMPLIES_TRUST_VIOLATION" in result_conflated["reasons"]
+
+
+@pytest.mark.parametrize("digest_field", ("input_digest", "execution_env_digest", "output_digest"))
+@pytest.mark.parametrize("suffix", ("\n", "\r\n"))
+def test_fail_closed_indeterminate_on_trailing_newline_in_digests(
+    loaded_artifacts: tuple[str, str, dict[str, Any]],
+    digest_field: str,
+    suffix: str,
+) -> None:
+    """Falha fechado (INDETERMINATE) se qualquer digest terminar com \\n ou \\r\\n."""
+    _, _, provenance_schema = loaded_artifacts
+    payload = _make_valid_v0_1_payload()
+    payload[digest_field] = f"{payload[digest_field]}{suffix}"
+    result = evaluate_qgen_payload(payload, provenance_schema)
+    if result["verdict"] != "INDETERMINATE":
+        pytest.fail(
+            f"FAIL_CLOSED: {digest_field} com sufixo {suffix!r} deveria retornar INDETERMINATE, "
+            f"obtido {result!r}"
+        )
+    expected_reason = f"INVALID_DIGEST:{digest_field}"
+    if expected_reason not in result["reasons"]:
+        pytest.fail(
+            f"FAIL_CLOSED: motivo esperado {expected_reason!r} ausente em {result['reasons']!r}"
+        )

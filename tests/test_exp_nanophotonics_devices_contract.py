@@ -1959,7 +1959,7 @@ def test_canonical_nanophotonics_devices_contract_is_valid() -> None:
 
 
 def test_contract_is_covered_by_contracts_guard_workflow() -> None:
-    """Confirma que o contrato e esta suíte estão cobertos por contracts-guard.yml."""
+    """Confirma que o contrato e esta suíte estão cobertos por contracts-guard.yml (seguro sob python3 -O)."""
     workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
     workflow_text = workflow_path.read_text(encoding="utf-8")
     if "docs/contracts/**" not in workflow_text:

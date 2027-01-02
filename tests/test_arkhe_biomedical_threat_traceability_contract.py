@@ -137,16 +137,17 @@ FORBIDDEN_NON_DB_V3_TOKENS_UPPER: frozenset[str] = frozenset(
     token.upper() for token in FORBIDDEN_NON_DB_V3_TOKENS
 )
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
-SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SHA256_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z", re.ASCII)
 SAFE_UINT_MAX = 9_007_199_254_740_991
 COU_DIGEST_DOMAIN_SEPARATOR = "ARKHE:BIOMEDICAL:COU:V1"
 COU_DIGEST_EXCLUDED_FIELDS: frozenset[str] = frozenset(
     {"cou_digest", "signature_refs", "signature_envelope"}
 )
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -178,7 +179,7 @@ def _validate_real_utc_nanoseconds(value: object) -> None:
     """Valida timestamp UTC com 9 dígitos fracionários e data calendárica gregoriana real."""
     if not isinstance(value, str):
         raise ValueError("created_at deve ser string UTC com 9 dígitos fracionários")
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise ValueError(f"created_at fora do formato UTC com 9 dígitos fracionários: {value!r}")
     try:
@@ -870,7 +871,7 @@ def _check_cou_digest_verification_state(payload: dict[str, Any], *, label: str)
             f"digest_verification_state='DIGEST_MISMATCH' rejeitado fail-closed"
         )
     if state == "DIGEST_FORMAT_VALID":
-        if not isinstance(declared_digest, str) or not SHA256_RE.match(declared_digest):
+        if not isinstance(declared_digest, str) or not SHA256_RE.fullmatch(declared_digest):
             raise BiomedicalContractGuardError(
                 f"violação DEP-I05/F05 em {label}: DIGEST_FORMAT_VALID exige cou_digest no formato "
                 f"sha256:<64-hex> (obtido={declared_digest!r})"
@@ -879,7 +880,7 @@ def _check_cou_digest_verification_state(payload: dict[str, Any], *, label: str)
     if state != "DIGEST_MATCH":
         return
 
-    if not isinstance(declared_digest, str) or not SHA256_RE.match(declared_digest):
+    if not isinstance(declared_digest, str) or not SHA256_RE.fullmatch(declared_digest):
         raise BiomedicalContractGuardError(
             f"violação DEP-I05/F05 (ERR_BIO_DIGEST_LAUNDERING) em {label}: DIGEST_MATCH com cou_digest inválido "
             f"(obtido={declared_digest!r})"
@@ -1105,11 +1106,11 @@ def validate_test_evidence_record(
 
     digest = record.get("evidence_digest")
     if status in ("PASS", "FAIL"):
-        if not isinstance(digest, str) or not SHA256_RE.match(digest):
+        if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
             raise BiomedicalContractGuardError(
                 f"evidence_digest sha256 obrigatório quando status={status} em {expected_test_id}"
             )
-    elif digest is not None and (not isinstance(digest, str) or not SHA256_RE.match(digest)):
+    elif digest is not None and (not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)):
         raise BiomedicalContractGuardError(
             f"evidence_digest inválido em {expected_test_id}: {digest!r}"
         )
@@ -1926,3 +1927,40 @@ def test_biomedical_threat_model_document_missing_or_tampered_fails_closed(tmp_p
         doc_dst.write_text(original.replace(target, replacement), encoding="utf-8")
         with pytest.raises(BiomedicalThreatContractError, match="INDETERMINATE"):
             validate_biomedical_threat_model_document(tmp_path)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_threat_traceability_regexes_reject_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE ou SHA256_RE regredirem de \\A...\\Z + fullmatch()."""
+    with pytest.raises(ValueError, match="created_at"):
+        _validate_real_utc_nanoseconds(f"2026-12-31T09:10:00.123456789Z{suffix}")
+
+    valid_digest = "sha256:" + "a" * 64
+    for digest_state in ("DIGEST_FORMAT_VALID", "DIGEST_MATCH"):
+        with pytest.raises(BiomedicalContractGuardError, match="INDETERMINATE"):
+            _check_cou_digest_verification_state(
+                {
+                    "digest_verification_state": digest_state,
+                    "cou_digest": f"{valid_digest}{suffix}",
+                },
+                label=f"trailing-newline-{digest_state}",
+            )
+
+    for status in ("PASS", "NOT_RUN"):
+        evidence_record = {
+            "record_type": "TEST_EVIDENCE_RECORD",
+            "threat_id": "BIO-T01",
+            "test_id": "BIO-TST-001",
+            "status": status,
+            "executor_identity": "executor-bio-01",
+            "verifier_identity": "verifier-bio-02",
+            "evidence_digest": f"{valid_digest}{suffix}",
+            "does_not_prove": ["DNP-06"],
+            "recorded_at_utc": "2026-12-31T09:10:00Z",
+        }
+        with pytest.raises(BiomedicalContractGuardError, match="INDETERMINATE"):
+            validate_test_evidence_record(
+                evidence_record,
+                expected_threat_id="BIO-T01",
+                expected_test_id="BIO-TST-001",
+            )

@@ -251,12 +251,18 @@ def _validate_pt_br_text(text: str, path: str) -> None:
 
 
 def _extract_schema_enums(node: Any, key_name: str, found: list[list[Any]]) -> None:
-    """Coleta recursivamente listas `enum` declaradas sob uma propriedade específica."""
+    """Coleta recursivamente listas `enum` declaradas sob uma propriedade específica.
+
+    Ignora sub-schemas condicionais (`if`, `then`, `else`) e metadados `x-arkhe-contract`
+    para não confundir restrições condicionais em `allOf` com definições de propriedades.
+    """
     if isinstance(node, dict):
         prop = node.get(key_name)
         if isinstance(prop, dict) and isinstance(prop.get("enum"), list):
             found.append(prop["enum"])
-        for value in node.values():
+        for key, value in node.items():
+            if key in ("if", "then", "else", "x-arkhe-contract"):
+                continue
             _extract_schema_enums(value, key_name, found)
     elif isinstance(node, list):
         for item in node:
@@ -1281,6 +1287,20 @@ def test_cross_adherence_with_aaca_qnb_evidence_schema(tmp_path: Path) -> None:
         vacuous_schema = copy.deepcopy(matching_evidence_schema)
         del vacuous_schema["properties"][missing_key]
         evidence_file.write_text(json.dumps(vacuous_schema), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_cross_adherence_with_evidence_schema(baseline, repo_root=tmp_path)
+
+    # Remoção de valor inicial obrigatório (NOT_TESTED / NOT_PROPOSED) deve falhar fechado.
+    for axis_prop, initial_val in (
+        ("phenomenon_status", "NOT_TESTED"),
+        ("mechanism_status", "NOT_PROPOSED"),
+        ("cognitive_function_status", "NOT_PROPOSED"),
+    ):
+        missing_initial = copy.deepcopy(matching_evidence_schema)
+        missing_initial["properties"][axis_prop]["enum"] = [
+            val for val in missing_initial["properties"][axis_prop]["enum"] if val != initial_val
+        ]
+        evidence_file.write_text(json.dumps(missing_initial), encoding="utf-8")
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_cross_adherence_with_evidence_schema(baseline, repo_root=tmp_path)
 

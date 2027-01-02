@@ -54,6 +54,7 @@ EXPECTED_EPISTEMIC_CONTRACT_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_APPLICABLE",
     "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
 }
+EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
 EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
     "NOT_TESTED",
     "OBSERVED",
@@ -886,6 +887,31 @@ def test_aaca_qnb_boundary_non_duplication_and_provenance_ref_fail_closed(
 
     with pytest.raises(ValueError, match=r"properties\.provenance\.\$ref"):
         validate_aaca_qnb_evidence_contract(tmp_path)
+
+
+def test_aaca_qnb_baseline_levels_and_subdomain_id_validation() -> None:
+    """Aceita linha de base NOT_TESTED/NOT_PROPOSED com subdomain_id válido e rejeita subdomínio inválido."""
+    _, validator = _load_validator(REPO_ROOT)
+
+    baseline_record = _base_qnb_record(
+        evidence_id="aaca-qnb-baseline-not-tested-001",
+        phenomenon_status="NOT_TESTED",
+        mechanism_status="NOT_PROPOSED",
+        cognitive_function_status="NOT_PROPOSED",
+        experimental_context="IN_SILICO",
+        target_claim_context="IN_SILICO",
+        observable_signature="resonance_or_oscillation",
+        classical_null_model_compared=False,
+        selective_perturbation_performed=False,
+        independent_labs_count=0,
+        summary="Linha de base inicial QNB-01 sem teste experimental nem mecanismo proposto.",
+    )
+    baseline_record["subdomain_id"] = "QNB-01"
+    _assert_accepted(validator, "baseline_not_tested_not_proposed_with_qnb_01", baseline_record)
+
+    invalid_subdomain = copy.deepcopy(baseline_record)
+    invalid_subdomain["subdomain_id"] = "QNB-99"
+    _assert_rejected(validator, "invalid_subdomain_id_qnb_99", invalid_subdomain)
 
 
 def test_aaca_qnb_ci_guard_registered_under_python_o() -> None:

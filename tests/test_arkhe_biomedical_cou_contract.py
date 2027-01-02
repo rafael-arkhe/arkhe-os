@@ -1265,8 +1265,13 @@ def test_layer4_integrity_verifier_separates_digest_format_valid_from_digest_mat
 @pytest.mark.parametrize("suffix", ["\n", "\r"])
 def test_ex_i03_utc_timestamp_rejects_trailing_line_breaks(suffix: str) -> None:
     """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
+    trailing_ts = f"2026-12-31T14:25:36.123456789Z{suffix}"
     with pytest.raises(ValueError, match="EX-I03"):
-        validate_ex_i03_real_utc_nanoseconds(f"2026-12-31T14:25:36.123456789Z{suffix}")
+        validate_ex_i03_real_utc_nanoseconds(trailing_ts)
+
+    payload = _valid_cou_payload(created_at=trailing_ts)
+    l3_errors = validate_l3_semantic_record(payload)
+    assert any("EX-I03" in err for err in l3_errors)
 
 
 def _load_cli_verifier_module() -> Any:

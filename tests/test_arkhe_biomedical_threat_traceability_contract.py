@@ -1946,20 +1946,21 @@ def test_threat_traceability_regexes_reject_trailing_line_breaks(suffix: str) ->
                 label=f"trailing-newline-{digest_state}",
             )
 
-    evidence_record = {
-        "record_type": "TEST_EVIDENCE_RECORD",
-        "threat_id": "BIO-T01",
-        "test_id": "BIO-TST-001",
-        "status": "PASS",
-        "executor_identity": "executor-bio-01",
-        "verifier_identity": "verifier-bio-02",
-        "evidence_digest": f"{valid_digest}{suffix}",
-        "does_not_prove": ["DNP-06"],
-        "recorded_at_utc": "2026-12-31T09:10:00Z",
-    }
-    with pytest.raises(BiomedicalContractGuardError, match="INDETERMINATE"):
-        validate_test_evidence_record(
-            evidence_record,
-            expected_threat_id="BIO-T01",
-            expected_test_id="BIO-TST-001",
-        )
+    for status in ("PASS", "NOT_RUN"):
+        evidence_record = {
+            "record_type": "TEST_EVIDENCE_RECORD",
+            "threat_id": "BIO-T01",
+            "test_id": "BIO-TST-001",
+            "status": status,
+            "executor_identity": "executor-bio-01",
+            "verifier_identity": "verifier-bio-02",
+            "evidence_digest": f"{valid_digest}{suffix}",
+            "does_not_prove": ["DNP-06"],
+            "recorded_at_utc": "2026-12-31T09:10:00Z",
+        }
+        with pytest.raises(BiomedicalContractGuardError, match="INDETERMINATE"):
+            validate_test_evidence_record(
+                evidence_record,
+                expected_threat_id="BIO-T01",
+                expected_test_id="BIO-TST-001",
+            )

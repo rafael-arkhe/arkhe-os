@@ -2212,6 +2212,7 @@ mod tests {
                 rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
                 active_agi_subview: UsfAgiSubView::CognitionMemory,
                 epistemic_status: AgiEpistemicStatus::Verified,
+                operational_profile: OperationalProfile::LocalOnline,
                 telemetry_status: TelemetryFreshnessStatus::Verified,
                 telemetry_jcs_sha256: Some(placeholder.clone()),
                 filter: UsfTuiFilter::new(),
@@ -2242,6 +2243,7 @@ mod tests {
             rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
             active_agi_subview: UsfAgiSubView::CognitionMemory,
             epistemic_status: AgiEpistemicStatus::Verified,
+            operational_profile: OperationalProfile::LocalOnline,
             telemetry_status: TelemetryFreshnessStatus::Verified,
             telemetry_jcs_sha256: Some(sha256_digest(b"arkhe-agi-jcs-valid-snapshot")),
             filter: UsfTuiFilter::new(),
@@ -2249,6 +2251,66 @@ mod tests {
             filtered_items: vec![CANONICAL_AGI_ITEMS[0].to_snapshot()],
         };
         assert!(validate_agi_jcs_payload(&valid_payload).is_ok());
+    }
+
+    #[test]
+    fn operational_profile_five_variants_jcs_serialization_parity() {
+        let jcs = serde_json::to_string(&OperationalProfile::ALL)
+            .expect("serialização canônica de OperationalProfile::ALL");
+        assert_eq!(
+            jcs,
+            r#"["LOCAL_ONLINE","LOCAL_OFFLINE","DISTRIBUTED_CONNECTED","DEGRADED","RECOVERY"]"#
+        );
+
+        assert_eq!(
+            resolve_operational_profile(AgiEpistemicStatus::Verified, false, false, false, false),
+            OperationalProfile::LocalOnline
+        );
+        assert_eq!(
+            resolve_operational_profile(AgiEpistemicStatus::Verified, false, false, true, false),
+            OperationalProfile::LocalOffline
+        );
+        assert_eq!(
+            resolve_operational_profile(AgiEpistemicStatus::Verified, false, true, false, false),
+            OperationalProfile::DistributedConnected
+        );
+        assert_eq!(
+            resolve_operational_profile(AgiEpistemicStatus::Hold, false, false, false, false),
+            OperationalProfile::Degraded
+        );
+        assert_eq!(
+            resolve_operational_profile(AgiEpistemicStatus::Verified, true, false, false, false),
+            OperationalProfile::Recovery
+        );
+
+        let snapshot: UsfAgiTuiSnapshot = UsfAgiTuiSnapshot {
+            schema_version: USF_AGI_JCS_EXPORT_SCHEMA_V1.to_string(),
+            canonicalization: USF_JCS_CANONICALIZATION_ID.to_string(),
+            authority_notice: USF_UI_AUTHORITY_NOTICE.to_string(),
+            policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+            freeze_gate: USF_FREEZE_GATE_BANNER.to_string(),
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
+            active_agi_subview: UsfAgiSubView::CognitionMemory,
+            epistemic_status: AgiEpistemicStatus::Hold,
+            operational_profile: OperationalProfile::LocalOnline,
+            telemetry_status: TelemetryFreshnessStatus::FailClosedMissing,
+            telemetry_jcs_sha256: None,
+            filter: UsfTuiFilter::new(),
+            filtered_items_count: 1,
+            filtered_items: vec![CANONICAL_AGI_ITEMS[0].to_snapshot()],
+        };
+        assert!(validate_agi_jcs_payload(&snapshot).is_err());
+
+        let mut valid_degraded = snapshot;
+        valid_degraded.operational_profile = OperationalProfile::Degraded;
+        assert!(validate_agi_jcs_payload(&valid_degraded).is_ok());
+        let artifact = crate::screens::usf_agi::ArkheUsfAgiJcsExporter
+            .export_agi_canonical(&valid_degraded)
+            .expect("exportação RFC 8785 JCS do snapshot TUI AGI");
+        assert!(artifact
+            .canonical_json
+            .contains(r#""operational_profile":"DEGRADED""#));
     }
 
     #[test]

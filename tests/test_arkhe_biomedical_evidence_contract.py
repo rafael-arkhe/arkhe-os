@@ -1465,7 +1465,7 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert locks["V3_SCOPE"] == "DIGITAL_BIOMARKERS_ONLY"
 
     self_test = payload["self_test_summary"]
-    assert self_test["total_cases"] == 39
+    assert self_test["total_cases"] == 40
     assert self_test["failed_cases"] == 0
     assert self_test["passed_cases"] == self_test["total_cases"]
     case_map = {item["case"]: item["passed"] for item in self_test["cases"]}
@@ -1473,6 +1473,7 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
         "negative_l1_synthetic_blocked_on_achieved_b6",
         "negative_l1_synthetic_evidence_origin_blocked_in_b3",
         "negative_l3_evidence_origin_data_source_conflict",
+        "negative_l3_mixed_origin_without_real_source_conflict_rejected",
         "negative_l1_trailing_newline_cou_id_rejected",
         "negative_l1_trailing_newline_cou_version_rejected",
         "negative_l1_trailing_newline_cou_digest_format_valid_rejected",

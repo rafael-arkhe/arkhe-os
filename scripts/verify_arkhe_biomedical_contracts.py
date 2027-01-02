@@ -2227,7 +2227,12 @@ def validate_cou_record_4_layers(
     except BiomedicalVerifierError as exc:
         violations.append(Violation(exc.code, exc.message))
 
-    b3_plus_stages = {"B3", "B4", "B5", "B6"}
+    b3_plus_stages = frozenset(
+        policy.get("evidence_level_policy", {}).get(
+            "real_participant_data_required_stages",
+            ("B3", "B4", "B5", "B6"),
+        )
+    )
     synthetic_origins = {"SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"}
     intended_use = record.get("intended_use")
     maturity_stage = intended_use.get("maturity_stage") if isinstance(intended_use, dict) else None
@@ -2245,23 +2250,42 @@ def validate_cou_record_4_layers(
         and (src.get("is_synthetic") is True or src.get("source_type") == "SYNTHETIC")
         for src in data_sources
     )
+    has_non_synthetic_source = any(
+        isinstance(src, dict)
+        and src.get("is_synthetic") is False
+        and src.get("source_type") != "SYNTHETIC"
+        for src in data_sources
+    )
+    has_synthetic_origin = evidence_origin in synthetic_origins
     is_b3_plus = maturity_stage in b3_plus_stages or achieved_level in b3_plus_stages
-    if is_b3_plus and (has_synthetic_source or evidence_origin in synthetic_origins):
+    if is_b3_plus and (has_synthetic_source or has_synthetic_origin):
         violations.append(
             Violation(
                 "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS",
-                "BR-I03/BR-I11: dados sintéticos proibidos em B3..B6 "
-                f"(maturity_stage={maturity_stage!r}, achieved_evidence_level={achieved_level!r}, "
-                f"evidence_origin={evidence_origin!r}, has_synthetic_source={has_synthetic_source})",
+                "BR-I03/BR-I11: dados sintéticos ou evidence_origin sintético/misto proibidos "
+                f"em B3..B6 (maturity_stage={maturity_stage!r}, "
+                f"achieved_evidence_level={achieved_level!r}, "
+                f"evidence_origin={evidence_origin!r}, "
+                f"has_synthetic_source={has_synthetic_source})",
             )
         )
-    if has_synthetic_source and evidence_origin not in synthetic_origins:
+
+    origin_source_conflict = (
+        (evidence_origin == "SYNTHETIC" and (not has_synthetic_source or has_non_synthetic_source))
+        or (
+            evidence_origin == "MIXED_SYNTHETIC_AND_REAL"
+            and not (has_synthetic_source and has_non_synthetic_source)
+        )
+        or (has_synthetic_source and not has_synthetic_origin)
+    )
+    if origin_source_conflict:
         violations.append(
             Violation(
                 "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT",
-                "BR-I03/BR-I11: fonte de dados sintética incompatível com "
-                f"dnp_derivation_inputs.evidence_origin={evidence_origin!r} "
-                "(exigido SYNTHETIC ou MIXED_SYNTHETIC_AND_REAL)",
+                "BR-I03/BR-I11 (SR-02/COU-R09): contradição entre "
+                f"dnp_derivation_inputs.evidence_origin={evidence_origin!r} e "
+                f"data_sources[].is_synthetic (has_synthetic_source={has_synthetic_source}, "
+                f"has_non_synthetic_source={has_non_synthetic_source})",
             )
         )
 
@@ -2694,6 +2718,22 @@ def run_self_test(
         "rejeitado com L1_STRUCTURAL_REJECTED"
         if b3_origin_ok
         else f"esperado L1_STRUCTURAL_REJECTED, obtido {b3_origin_codes}",
+    )
+
+    # Caso negativo L3 bidirecional: MIXED_SYNTHETIC_AND_REAL sem fonte real (apenas sintética em B1)
+    mutated_mixed_conflict = copy.deepcopy(pos_b1)
+    mutated_mixed_conflict["dnp_derivation_inputs"]["evidence_origin"] = "MIXED_SYNTHETIC_AND_REAL"
+    mutated_mixed_conflict["cou_digest"] = compute_cou_digest(mutated_mixed_conflict)
+    mixed_conflict_codes = [
+        e.code for e in validate_cou_record_4_layers(mutated_mixed_conflict, cou_validator, policy)
+    ]
+    mixed_conflict_ok = "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT" in mixed_conflict_codes
+    record_case(
+        "negative_l3_mixed_origin_without_real_source_conflict_rejected",
+        mixed_conflict_ok,
+        "rejeitado com L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT"
+        if mixed_conflict_ok
+        else f"esperado L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT, obtido {mixed_conflict_codes}",
     )
 
     # Casos negativos: adulteração de travas epistêmicas nos documentos pré-gate (PR #838 / #858)

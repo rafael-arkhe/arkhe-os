@@ -2,7 +2,8 @@
 
 Valida o contrato JSON Schema Draft 2020-12
 `docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` (Lote 1:
-Execução & Enclave — `SSH_GATEWAY`, `AGENSH`, `E2B`, `OPENHANDS`) e sua integração em
+Execução & Enclave — `SSH_GATEWAY`, `AGENSH`, `E2B`, `OPENHANDS`; Lote 2: Orquestradores
+Agênticos — `LANGGRAPH`, `ADK`, `OPENAI_AGENTS`, `PYDANTIC_AI`) e sua integração em
 `.github/workflows/contracts-guard.yml` sob `python3 -O` (sem depender de `assert`), garantindo:
 - fechamento recursivo `additionalProperties: false` em todos os nós de objeto;
 - subordinação estrita de autoridade sem autoridade ambiental (`ERSC-I01`) e mediação pré-efeito
@@ -13,10 +14,10 @@ Execução & Enclave — `SSH_GATEWAY`, `AGENSH`, `E2B`, `OPENHANDS`) e sua inte
   (`ERSC-I05`);
 - contenção de egresso e identidade efêmera (`ERSC-I06`) e proveniência com separação de
   verificador independente (`ERSC-I07`);
-- discriminação fechada de controles específicos por perfil do Lote 1 (`ERSC-I08`) e rejeição
-  fail-closed de perfis diferidos do Lote 2 (`LANGGRAPH`, `ADK`, `OPENAI_AGENTS`, `PYDANTIC_AI`);
-- referências estritamente somente-leitura aos contratos Gate G0 e `ASFC-v0.1` (`ERSC-I09`) e
-  travas epistêmicas literais `SPECIFIED_DRAFT` / `NOT_AUTHORIZED` (`ERSC-I10`).
+- discriminação fechada de controles específicos por perfil e lote nos 8 perfis (`ERSC-I08`);
+- referências estritamente somente-leitura aos contratos Gate G0, `ASFC-v0.1` e
+  `AOS-PQC-TRANSITION-POLICY-v0.1` (`ERSC-I09`) e travas epistêmicas literais
+  `SPECIFIED_DRAFT` / `NOT_AUTHORIZED` (`ERSC-I10`).
 
 Verificação local obrigatória (fail-closed, sob `python3 -O`):
 `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 python3 -O -m pytest tests/test_external_runtime_subordination_contract.py -v`
@@ -24,6 +25,7 @@ Verificação local obrigatória (fail-closed, sob `python3 -O`):
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 from collections.abc import Callable
@@ -53,12 +55,13 @@ EXPECTED_LOTE1_PROFILES: tuple[str, ...] = (
     "E2B",
     "OPENHANDS",
 )
-EXPECTED_LOTE2_DEFERRED_PROFILES: tuple[str, ...] = (
+EXPECTED_LOTE2_PROFILES: tuple[str, ...] = (
     "LANGGRAPH",
     "ADK",
     "OPENAI_AGENTS",
     "PYDANTIC_AI",
 )
+EXPECTED_ALL_PROFILES: tuple[str, ...] = EXPECTED_LOTE1_PROFILES + EXPECTED_LOTE2_PROFILES
 EXPECTED_ACCEPTED_REVOCATION_MODELS: tuple[str, ...] = (
     "SHARED_AUTHORITY_ORDER",
     "SOURCE_PREPARE_AND_FENCE",
@@ -214,6 +217,19 @@ def _validate_ersc_record(schema: dict[str, Any], record: dict[str, Any]) -> lis
                 "independent_verifier_identity_ref (ERSC-I07)"
             )
 
+    runtime_profile = record.get("runtime_profile")
+    if isinstance(runtime_profile, dict):
+        top_batch = record.get("subordination_batch")
+        nested_batch = runtime_profile.get("subordination_batch")
+        if (
+            isinstance(top_batch, str)
+            and isinstance(nested_batch, str)
+            and top_batch != nested_batch
+        ):
+            errors.append(
+                "$.subordination_batch: deve coincidir com runtime_profile.subordination_batch"
+            )
+
     return errors
 
 
@@ -263,7 +279,56 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
                 "unknown_effect_blind_retry_prohibited": True,
             }
         }
-    raise ValueError(f"Perfil desconhecido para fixture do Lote 1: {profile_id!r}")
+    if profile_id == "LANGGRAPH":
+        return {
+            "langgraph_controls": {
+                "durable_execution_equals_idempotent_effect": False,
+                "hitl_resume_equals_authorization": False,
+                "checkpoint_replay_without_aos_auth_revalidation_allowed": False,
+                "idempotency_key_and_execution_fence_required": True,
+                "guarded_resume_surfaces": [
+                    "Command(resume=...)",
+                    "update_state",
+                    "fork",
+                    "RetryPolicy",
+                ],
+            }
+        }
+    if profile_id == "ADK":
+        return {
+            "adk_controls": {
+                "tool_confirmation_satisfies_human_boundary": False,
+                "hmac_plugin_substitutes_aos_auth_allowed": False,
+                "in_memory_revocation_cache_sufficient": False,
+                "workflow_and_resume_blindspot_mitigation_required": True,
+                "kms_revocation_revalidation_required": True,
+                "blindspot_contexts": ["Workflow", "resume"],
+            }
+        }
+    if profile_id == "OPENAI_AGENTS":
+        return {
+            "openai_agents_controls": {
+                "plaintext_mount_credentials_in_run_state_allowed": False,
+                "a2a_standalone_approval_grants_authority": False,
+                "encrypted_session_satisfies_pqc_transition_policy": False,
+                "run_state_mount_authority_redacted_required": True,
+                "a2a_approval_subordinated_to_aos_auth_required": True,
+                "encrypted_session_pqc_status": "NOT_PQC_ATTESTATION",
+                "pqc_cutoff_date": "2028-01-01",
+            }
+        }
+    if profile_id == "PYDANTIC_AI":
+        return {
+            "pydantic_ai_controls": {
+                "plaintext_secret_serialization_in_parameter_transports_allowed": False,
+                "bypass_before_hooks_via_wrap_hooks_allowed": False,
+                "ui_adapter_sanitize_messages_provides_approval_proof": False,
+                "authority_workspace_grants_write_or_execution_authority": False,
+                "authority_workspace_permitted_role": "READ_CAPPING_ONLY",
+                "protected_secret_types": ["SecretStr", "SecretBytes"],
+            }
+        }
+    raise ValueError(f"Perfil desconhecido para fixture ERSC-v0.1: {profile_id!r}")
 
 
 def _make_valid_record(
@@ -271,6 +336,11 @@ def _make_valid_record(
     profile_id: str = "SSH_GATEWAY",
     model_id: str = "SHARED_AUTHORITY_ORDER",
 ) -> dict[str, Any]:
+    is_lote2 = profile_id in EXPECTED_LOTE2_PROFILES
+    batch_id = "LOTE_2_AGENTIC_ORCHESTRATORS" if is_lote2 else "LOTE_1_EXECUTION_ENCLAVE"
+    runtime_category = "AGENTIC_ORCHESTRATOR" if is_lote2 else "EXECUTION_ENCLAVE"
+    batch_slug = "lote2" if is_lote2 else "lote1"
+
     revocation_model: dict[str, Any] = {
         "model_id": model_id,
         "revocation_before_authorization_commit": False,
@@ -289,12 +359,12 @@ def _make_valid_record(
     return {
         "schema_version": EXPECTED_SCHEMA_VERSION,
         "contract_id": EXPECTED_CONTRACT_ID,
-        "subordination_batch": "LOTE_1_EXECUTION_ENCLAVE",
-        "record_id": f"ersc:lote1:{profile_id.lower()}:0001",
+        "subordination_batch": batch_id,
+        "record_id": f"ersc:{batch_slug}:{profile_id.lower()}:0001",
         "runtime_profile": {
             "profile_id": profile_id,
-            "runtime_category": "EXECUTION_ENCLAVE",
-            "subordination_batch": "LOTE_1_EXECUTION_ENCLAVE",
+            "runtime_category": runtime_category,
+            "subordination_batch": batch_id,
             "runtime_version_ref": f"runtime:{profile_id.lower()}:v1.0.0",
             "trust_boundary_mode": "UNTRUSTED_SUBORDINATE_EXECUTOR",
         },
@@ -407,7 +477,7 @@ def test_schema_valid_draft_2020_12_and_recursive_closed_objects() -> None:
 
 
 def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> None:
-    """Valida metadados de entrega em 2 lotes (Lote 1 ativo, Lote 2 diferido) e travas epistêmicas."""
+    """Valida metadados de entrega em 2 lotes (Lote 1 e Lote 2 ativos) e travas epistêmicas."""
     schema = validate_contract_metadata(REPO_ROOT)
     meta = schema["x-arkhe-contract"]
 
@@ -424,28 +494,30 @@ def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> Non
         f"FAIL_CLOSED: delivery_strategy inesperado: {meta.get('delivery_strategy')!r}",
     )
 
-    active_batch = meta.get("active_batch", {})
+    active_batches = meta.get("active_batches", [])
     _require(
-        active_batch.get("batch_id") == "LOTE_1_EXECUTION_ENCLAVE",
-        f"FAIL_CLOSED: active_batch.batch_id inesperado: {active_batch.get('batch_id')!r}",
+        len(active_batches) == 2,
+        f"FAIL_CLOSED: esperados 2 lotes ativos (Lote 1 e Lote 2), obtido {len(active_batches)}",
+    )
+    lote1, lote2 = active_batches[0], active_batches[1]
+    _require(
+        lote1.get("batch_id") == "LOTE_1_EXECUTION_ENCLAVE",
+        f"FAIL_CLOSED: lote 1 inesperado: {lote1.get('batch_id')!r}",
     )
     _require(
-        tuple(active_batch.get("profiles", [])) == EXPECTED_LOTE1_PROFILES,
-        f"FAIL_CLOSED: perfis do Lote 1 divergentes: {active_batch.get('profiles')!r}",
+        lote1.get("status") == "ACTIVE",
+        f"FAIL_CLOSED: status do Lote 1 inesperado: {lote1.get('status')!r}",
     )
-
-    deferred_batches = meta.get("deferred_batches", [])
     _require(
-        len(deferred_batches) == 1,
-        f"FAIL_CLOSED: esperado exatamente 1 lote diferido (Lote 2), obtido {len(deferred_batches)}",
+        tuple(lote1.get("profiles", [])) == EXPECTED_LOTE1_PROFILES,
+        f"FAIL_CLOSED: perfis do Lote 1 divergentes: {lote1.get('profiles')!r}",
     )
-    lote2 = deferred_batches[0]
     _require(
         lote2.get("batch_id") == "LOTE_2_AGENTIC_ORCHESTRATORS",
-        f"FAIL_CLOSED: lote diferido inesperado: {lote2.get('batch_id')!r}",
+        f"FAIL_CLOSED: lote 2 inesperado: {lote2.get('batch_id')!r}",
     )
     _require(
-        lote2.get("status") == "DEFERRED_LOTE_2",
+        lote2.get("status") == "ACTIVE",
         f"FAIL_CLOSED: status do Lote 2 inesperado: {lote2.get('status')!r}",
     )
     _require(
@@ -453,8 +525,13 @@ def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> Non
         f"FAIL_CLOSED: extension_mode do Lote 2 inesperado: {lote2.get('extension_mode')!r}",
     )
     _require(
-        tuple(lote2.get("profiles", [])) == EXPECTED_LOTE2_DEFERRED_PROFILES,
-        f"FAIL_CLOSED: perfis diferidos do Lote 2 divergentes: {lote2.get('profiles')!r}",
+        tuple(lote2.get("profiles", [])) == EXPECTED_LOTE2_PROFILES,
+        f"FAIL_CLOSED: perfis do Lote 2 divergentes: {lote2.get('profiles')!r}",
+    )
+    _require(
+        meta.get("deferred_batches") == [],
+        f"FAIL_CLOSED: deferred_batches deve estar vazio após ativação do Lote 2: "
+        f"{meta.get('deferred_batches')!r}",
     )
     _require(
         len(meta.get("invariants", [])) == 10,
@@ -470,7 +547,7 @@ def test_readonly_contract_refs_match_real_files_in_repo() -> None:
     all_refs = list(readonly_meta["gate_g0_contracts_readonly"]) + list(
         readonly_meta["aligned_contracts_readonly"]
     )
-    _require(len(all_refs) == 8, f"FAIL_CLOSED: esperadas 8 referências, obtido {len(all_refs)}")
+    _require(len(all_refs) == 9, f"FAIL_CLOSED: esperadas 9 referências, obtido {len(all_refs)}")
 
     for ref in all_refs:
         _require(
@@ -490,10 +567,10 @@ def test_readonly_contract_refs_match_real_files_in_repo() -> None:
         )
 
 
-def test_valid_records_for_all_lote1_profiles_and_revocation_models() -> None:
-    """Aceita registros conformes para SSH_GATEWAY, AGENSH, E2B e OPENHANDS em todos os modelos."""
+def test_valid_records_for_all_eight_profiles_and_revocation_models() -> None:
+    """Aceita registros conformes para todos os 8 perfis (Lote 1 e Lote 2) em todos os modelos."""
     schema = validate_contract_metadata(REPO_ROOT)
-    for profile_id in EXPECTED_LOTE1_PROFILES:
+    for profile_id in EXPECTED_ALL_PROFILES:
         for model_id in EXPECTED_ACCEPTED_REVOCATION_MODELS:
             record = _make_valid_record(profile_id=profile_id, model_id=model_id)
             errors = _validate_ersc_record(schema, record)
@@ -503,13 +580,26 @@ def test_valid_records_for_all_lote1_profiles_and_revocation_models() -> None:
             )
 
 
-def test_lote2_deferred_profiles_rejected_fail_closed() -> None:
-    """Rejeita fail-closed os perfis do Lote 2 enquanto não houver extensão in-place."""
+def test_batch_and_category_cross_mismatches_rejected_fail_closed() -> None:
+    """Rejeita fail-closed misturas entre Lote 1 e Lote 2, categoria errada ou perfil desconhecido."""
     schema = validate_contract_metadata(REPO_ROOT)
-    for deferred_profile in EXPECTED_LOTE2_DEFERRED_PROFILES:
-        candidate = _make_valid_record(profile_id="SSH_GATEWAY")
-        candidate["runtime_profile"]["profile_id"] = deferred_profile
-        _assert_rejected(schema, f"deferred_lote2_{deferred_profile}", candidate)
+
+    lote1_with_lote2_batch = _make_valid_record(profile_id="SSH_GATEWAY")
+    lote1_with_lote2_batch["subordination_batch"] = "LOTE_2_AGENTIC_ORCHESTRATORS"
+    _assert_rejected(schema, "lote1_profile_with_lote2_top_batch", lote1_with_lote2_batch)
+
+    lote2_with_lote1_batch = _make_valid_record(profile_id="LANGGRAPH")
+    lote2_with_lote1_batch["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    lote2_with_lote1_batch["runtime_profile"]["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    _assert_rejected(schema, "lote2_profile_with_lote1_batch", lote2_with_lote1_batch)
+
+    lote2_wrong_category = _make_valid_record(profile_id="ADK")
+    lote2_wrong_category["runtime_profile"]["runtime_category"] = "EXECUTION_ENCLAVE"
+    _assert_rejected(schema, "lote2_profile_with_wrong_category", lote2_wrong_category)
+
+    unknown_profile = _make_valid_record(profile_id="PYDANTIC_AI")
+    unknown_profile["runtime_profile"]["profile_id"] = "UNKNOWN_RUNTIME"
+    _assert_rejected(schema, "unknown_profile_id", unknown_profile)
 
 
 def test_ersc_i01_i02_authority_subordination_and_pre_effect_mediation_fail_closed() -> None:
@@ -810,11 +900,114 @@ def test_ersc_i08_profile_specific_controls_discrimination_and_hardening() -> No
                 "prompt_or_tool_output_authority_elevation_allowed", True
             ),
         ),
+        (
+            "LANGGRAPH",
+            "langgraph_durable_execution_equals_idempotent_effect_true",
+            lambda d: d["profile_specific_controls"]["langgraph_controls"].__setitem__(
+                "durable_execution_equals_idempotent_effect", True
+            ),
+        ),
+        (
+            "LANGGRAPH",
+            "langgraph_hitl_resume_equals_authorization_true",
+            lambda d: d["profile_specific_controls"]["langgraph_controls"].__setitem__(
+                "hitl_resume_equals_authorization", True
+            ),
+        ),
+        (
+            "LANGGRAPH",
+            "langgraph_missing_guarded_resume_surface",
+            lambda d: d["profile_specific_controls"]["langgraph_controls"].__setitem__(
+                "guarded_resume_surfaces", ["Command(resume=...)", "update_state", "fork"]
+            ),
+        ),
+        (
+            "ADK",
+            "adk_tool_confirmation_satisfies_human_boundary_true",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "tool_confirmation_satisfies_human_boundary", True
+            ),
+        ),
+        (
+            "ADK",
+            "adk_hmac_plugin_substitutes_aos_auth_true",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "hmac_plugin_substitutes_aos_auth_allowed", True
+            ),
+        ),
+        (
+            "ADK",
+            "adk_in_memory_revocation_cache_sufficient_true",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "in_memory_revocation_cache_sufficient", True
+            ),
+        ),
+        (
+            "OPENAI_AGENTS",
+            "openai_agents_plaintext_mount_credentials_true",
+            lambda d: d["profile_specific_controls"]["openai_agents_controls"].__setitem__(
+                "plaintext_mount_credentials_in_run_state_allowed", True
+            ),
+        ),
+        (
+            "OPENAI_AGENTS",
+            "openai_agents_a2a_standalone_approval_true",
+            lambda d: d["profile_specific_controls"]["openai_agents_controls"].__setitem__(
+                "a2a_standalone_approval_grants_authority", True
+            ),
+        ),
+        (
+            "OPENAI_AGENTS",
+            "openai_agents_encrypted_session_pqc_promoted",
+            lambda d: d["profile_specific_controls"]["openai_agents_controls"].__setitem__(
+                "encrypted_session_satisfies_pqc_transition_policy", True
+            ),
+        ),
+        (
+            "OPENAI_AGENTS",
+            "openai_agents_wrong_pqc_cutoff_date",
+            lambda d: d["profile_specific_controls"]["openai_agents_controls"].__setitem__(
+                "pqc_cutoff_date", "2030-01-01"
+            ),
+        ),
+        (
+            "PYDANTIC_AI",
+            "pydantic_ai_plaintext_secret_serialization_true",
+            lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
+                "plaintext_secret_serialization_in_parameter_transports_allowed", True
+            ),
+        ),
+        (
+            "PYDANTIC_AI",
+            "pydantic_ai_bypass_before_via_wrap_true",
+            lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
+                "bypass_before_hooks_via_wrap_hooks_allowed", True
+            ),
+        ),
+        (
+            "PYDANTIC_AI",
+            "pydantic_ai_ui_adapter_approval_proof_true",
+            lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
+                "ui_adapter_sanitize_messages_provides_approval_proof", True
+            ),
+        ),
+        (
+            "PYDANTIC_AI",
+            "pydantic_ai_authority_workspace_write_true",
+            lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
+                "authority_workspace_grants_write_or_execution_authority", True
+            ),
+        ),
     )
     for profile_id, label, mutator in profile_mutations:
         candidate = copy.deepcopy(_make_valid_record(profile_id=profile_id))
         mutator(candidate)
         _assert_rejected(schema, label, candidate)
+
+    # 4. Troca de bloco entre Lote 2 e Lote 1 deve falhar fechado.
+    lote2_swap = _make_valid_record(profile_id="LANGGRAPH")
+    lote2_swap["profile_specific_controls"] = _make_profile_controls("ADK")
+    _assert_rejected(schema, "profile_controls_mismatch_langgraph_vs_adk", lote2_swap)
 
 
 def test_ersc_i09_i10_epistemic_locks_additional_properties_timestamp_and_tamper(
@@ -888,4 +1081,14 @@ def test_ci_contracts_guard_registers_external_runtime_subordination_under_pytho
         EXPECTED_CI_CMD in content,
         f"FAIL_CLOSED: passo obrigatório ausente em {WORKFLOW_REL_PATH.as_posix()}: "
         f"{EXPECTED_CI_CMD}",
+    )
+
+
+def test_suite_contains_no_bare_assert_statements_for_python_o_safety() -> None:
+    """Garante via AST que esta suíte não usa `assert` nu (imune a `python3 -O`)."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    _require(
+        not assert_lines,
+        f"FAIL_CLOSED: `assert` nu encontrado nas linhas {assert_lines}; use `_require(...)`",
     )

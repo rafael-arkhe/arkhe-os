@@ -83,10 +83,10 @@ ALLOWED_KDOC_TRACK_STATUSES: frozenset[str] = frozenset(
 )
 ALLOWED_RESIDUAL_RISKS: frozenset[str] = frozenset(f"RR{i:02d}" for i in range(1, 13))
 
-EVIDENCE_REF_RE = re.compile(r"^(?:KDOC-(?:0[1-9]|1[0-6])|KSB-EV-(?:0[1-9]|1[0-8]))$")
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+EVIDENCE_REF_RE = re.compile(r"\A(?:KDOC-(?:0[1-9]|1[0-6])|KSB-EV-(?:0[1-9]|1[0-8]))\Z")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 UTC_ISO_RE = re.compile(
-    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z"
 )
 DEGENERATE_SHA256_DIGESTS: frozenset[str] = frozenset(
     {
@@ -217,6 +217,18 @@ class GateReport:
         return payload
 
 
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _is_valid_sha256_prefixed(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and not _contains_control_chars(value)
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    )
+
+
 def _build_strict_format_checker() -> FormatChecker:
     """Constrói FormatChecker Draft 2020-12 com validação estrita RFC 3339 de `date-time`."""
     checker = FormatChecker()
@@ -225,7 +237,7 @@ def _build_strict_format_checker() -> FormatChecker:
     def _check_date_time(value: object) -> bool:
         if not isinstance(value, str):
             return True
-        if not UTC_ISO_RE.fullmatch(value):
+        if _contains_control_chars(value) or not UTC_ISO_RE.fullmatch(value):
             raise ValueError(f"timestamp RFC 3339 inválido: {value!r}")
         normalized = f"{value[:-1]}+00:00" if value.endswith("Z") else value
         datetime.fromisoformat(normalized)
@@ -914,6 +926,15 @@ def validate_decision_record(
             )
         )
 
+    if "record_digest" in record and not _is_valid_sha256_prefixed(record.get("record_digest")):
+        violations.append(
+            GateViolation(
+                "SCHEMA_VALIDATION_FAILED",
+                r"record_digest deve casar \Asha256:[0-9a-f]{64}\Z sem caracteres de controle: "
+                f"{record.get('record_digest')!r}",
+            )
+        )
+
     evidence_artifacts = record.get("evidence_artifacts")
     seen_evidence_keys: set[tuple[str, str]] = set()
     if not isinstance(evidence_artifacts, list):
@@ -943,18 +964,20 @@ def validate_decision_record(
             ev_id = ev.get("evidence_id")
             art_path = ev.get("artifact_path")
             digest = ev.get("sha256")
-            if not isinstance(ev_id, str) or not ev_id.strip():
+            if not isinstance(ev_id, str) or not ev_id.strip() or _contains_control_chars(ev_id):
                 violations.append(
                     GateViolation(
                         "INVALID_EVIDENCE_REF_ID",
-                        f"evidence_artifacts[{idx}].evidence_id deve ser string não vazia: {ev_id!r}",
+                        f"evidence_artifacts[{idx}].evidence_id deve ser string não vazia sem "
+                        f"caracteres de controle: {ev_id!r}",
                     )
                 )
-            if not isinstance(digest, str) or not SHA256_PREFIXED_RE.fullmatch(digest):
+            if not _is_valid_sha256_prefixed(digest):
                 violations.append(
                     GateViolation(
                         "INVALID_EVIDENCE_DIGEST",
-                        f"evidence_artifacts[{idx}].sha256 deve casar ^sha256:[0-9a-f]{{64}}$: {digest!r}",
+                        f"evidence_artifacts[{idx}].sha256 deve casar "
+                        rf"\Asha256:[0-9a-f]{{64}}\Z sem caracteres de controle: {digest!r}",
                     )
                 )
             elif digest in DEGENERATE_SHA256_DIGESTS:
@@ -1281,6 +1304,35 @@ def run_self_test(
             bad_sha_rec, schema, tuple_map, any_register_decision_pending=True
         )[0],
         required_code="INVALID_EVIDENCE_DIGEST",
+    )
+
+    # 9b. Negativo: trailing newline em evidence_artifacts[0].sha256.
+    trailing_nl_ev_rec = copy.deepcopy(approved_record_with_locks)
+    trailing_nl_ev_rec["evidence_artifacts"][0]["sha256"] = (
+        f"{trailing_nl_ev_rec['evidence_artifacts'][0]['sha256']}\n"
+    )
+    _record_case(
+        "negative_trailing_newline_evidence_sha256",
+        expected_pass=False,
+        actual_violations=validate_decision_record(
+            trailing_nl_ev_rec, schema, tuple_map, any_register_decision_pending=True
+        )[0],
+        required_code="INVALID_EVIDENCE_DIGEST",
+    )
+
+    # 9c. Negativo: trailing newline em record_digest.
+    trailing_nl_rec_digest = copy.deepcopy(approved_record_with_locks)
+    if isinstance(trailing_nl_rec_digest.get("record_digest"), str):
+        trailing_nl_rec_digest["record_digest"] = f"{trailing_nl_rec_digest['record_digest']}\n"
+    else:
+        trailing_nl_rec_digest["record_digest"] = f"sha256:{'a' * 64}\n"
+    _record_case(
+        "negative_trailing_newline_record_digest",
+        expected_pass=False,
+        actual_violations=validate_decision_record(
+            trailing_nl_rec_digest, schema, tuple_map, any_register_decision_pending=True
+        )[0],
+        required_code="SCHEMA_VALIDATION_FAILED",
     )
 
     # 10. Negativo: sha256 degenerado (todos zeros) em evidence_artifacts.

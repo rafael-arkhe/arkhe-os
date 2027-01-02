@@ -491,3 +491,24 @@ def test_asfc_f01_strict_json_rejects_nfc_collision_overflow_and_surrogates(
         exc_file.value.code == expected_code,
         f"{case_id} (arquivo): esperado {expected_code!r}, obtido {exc_file.value.code!r}",
     )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_asfc_rejects_trailing_newline_and_control_chars_on_artifact_digest(
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em immutable_artifact_bindings[0].digest."""
+    schema, _, _ = asfc_verifier.load_strict_json_file(
+        REPO_ROOT
+        / "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+    )
+    record = asfc_verifier.build_valid_record_fixture(scenario_id="ASFC-43")
+    record["immutable_artifact_bindings"][0]["digest"] = (
+        f"{record['immutable_artifact_bindings'][0]['digest']}{suffix}"
+    )
+    violations, _ = asfc_verifier.verify_record_object(schema, record)
+    codes = {v.code for v in violations}
+    _require(
+        "DEGENERATE_DIGEST_FORBIDDEN" in codes,
+        f"digest com {suffix!r} deve falhar com DEGENERATE_DIGEST_FORBIDDEN, obtido {codes!r}",
+    )

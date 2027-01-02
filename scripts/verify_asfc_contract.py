@@ -143,7 +143,7 @@ INGESTION_SEMANTIC_LOCK = (
     "REVOCATION_EFFECTIVE_FOR_ARKHE = AUTHORITY_EVENT_ADMISSION != GLOBAL_IMMEDIATE_REVOCATION"
 )
 
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 DEGENERATE_SHA256_DIGESTS: frozenset[str] = frozenset(
     {
         f"sha256:{'0' * 64}",
@@ -829,7 +829,9 @@ def verify_record_object(
                 )
             digest = binding.get("digest")
             if isinstance(digest, str) and (
-                not SHA256_PREFIXED_RE.fullmatch(digest) or digest in DEGENERATE_SHA256_DIGESTS
+                any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in digest)
+                or not SHA256_PREFIXED_RE.fullmatch(digest)
+                or digest in DEGENERATE_SHA256_DIGESTS
             ):
                 violations.append(
                     GateViolation(
@@ -1197,6 +1199,20 @@ def run_self_test(schema: dict[str, Any]) -> tuple[list[GateViolation], dict[str
             False,
             "DEGENERATE_DIGEST_FORBIDDEN",
             neg_degenerate_digest,
+        )
+    )
+
+    neg_trailing_nl_digest = build_valid_record_fixture(scenario_id="ASFC-43")
+    neg_trailing_nl_digest["immutable_artifact_bindings"][0]["digest"] = (
+        f"{neg_trailing_nl_digest['immutable_artifact_bindings'][0]['digest']}\n"
+    )
+    cases.append(
+        (
+            "negative_trailing_newline_artifact_digest",
+            "record",
+            False,
+            "DEGENERATE_DIGEST_FORBIDDEN",
+            neg_trailing_nl_digest,
         )
     )
 

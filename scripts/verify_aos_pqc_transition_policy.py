@@ -228,8 +228,8 @@ FORBIDDEN_EPISTEMIC_PROMOTIONS: tuple[str, ...] = (
     "FREEZE_AUTHORIZED",
 )
 
-ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
+ISO_DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 WSS_PQC_POLICY_BINDING_RE = re.compile(
     r'pqc_transition_policy[\s`*":=]+AOS-PQC-TRANSITION-POLICY-v0\.1'
 )
@@ -312,11 +312,22 @@ def _dedupe_and_sort_violations(violations: Sequence[Violation]) -> tuple[Violat
     return tuple(unique)
 
 
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _is_valid_sha256_prefixed(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and not _contains_control_chars(value)
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    )
+
+
 def _is_valid_iso_date(value: Any) -> bool:
     if (
         not isinstance(value, str)
-        or "\n" in value
-        or "\r" in value
+        or _contains_control_chars(value)
         or not ISO_DATE_RE.fullmatch(value)
     ):
         return False
@@ -1369,6 +1380,17 @@ def validate_evaluation_semantics(payload: dict[str, Any]) -> tuple[Violation, .
     """Valida invariantes semânticos fail-closed de `signature_evaluation`."""
     violations: list[Violation] = []
 
+    if "policy_digest" in payload:
+        policy_digest = payload.get("policy_digest")
+        if not _is_valid_sha256_prefixed(policy_digest):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "policy_digest inválido (exige sha256:<64-hex> sem caracteres de controle): "
+                    f"{policy_digest!r}",
+                )
+            )
+
     sig_eval = payload.get("signature_evaluation")
     if not isinstance(sig_eval, dict):
         violations.append(
@@ -1386,6 +1408,26 @@ def validate_evaluation_semantics(payload: dict[str, Any]) -> tuple[Violation, .
     legacy_provenance = sig_eval.get("legacy_provenance")
     verdict = sig_eval.get("verdict")
     rejection_code = sig_eval.get("rejection_code")
+
+    if isinstance(legacy_provenance, dict):
+        prov_id = legacy_provenance.get("provenance_id")
+        if not isinstance(prov_id, str) or not prov_id.strip() or _contains_control_chars(prov_id):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "legacy_provenance.provenance_id inválido (não vazio e sem caracteres de "
+                    f"controle): {prov_id!r}",
+                )
+            )
+        artifact_digest = legacy_provenance.get("artifact_digest")
+        if not _is_valid_sha256_prefixed(artifact_digest):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "legacy_provenance.artifact_digest inválido (exige sha256:<64-hex> sem "
+                    f"caracteres de controle): {artifact_digest!r}",
+                )
+            )
 
     if not _is_valid_iso_date(evaluated_date):
         violations.append(
@@ -1809,14 +1851,27 @@ def _make_evaluation_self_test_cases() -> tuple[
     tampered_cutoff = build_policy_evaluation_fixture()
     tampered_cutoff["transition_policy"]["cutoff_date"] = "2029-01-01"
 
-    trailing_newline_digest = build_policy_evaluation_fixture()
-    trailing_newline_digest["policy_digest"] = trailing_newline_digest["policy_digest"] + "\n"
-
     forged_prov_at_cutoff = _valid_legacy_provenance()
     forged_prov_at_cutoff["origin_signed_date"] = CUTOFF_DATE
 
     forged_prov_after_cutoff = _valid_legacy_provenance()
     forged_prov_after_cutoff["origin_signed_date"] = "2028-02-01"
+
+    trailing_nl_policy_digest = build_policy_evaluation_fixture()
+    trailing_nl_policy_digest["policy_digest"] = f"{trailing_nl_policy_digest['policy_digest']}\n"
+
+    trailing_nl_legacy_prov = _valid_legacy_provenance()
+    trailing_nl_legacy_prov["artifact_digest"] = f"{trailing_nl_legacy_prov['artifact_digest']}\n"
+
+    trailing_nl_legacy_payload = build_policy_evaluation_fixture(
+        operation="verify",
+        signature_profile="ED25519",
+        evaluated_date=CUTOFF_DATE,
+        usage_mode="legacy-use",
+        legacy_provenance=trailing_nl_legacy_prov,
+        verdict="ALLOW_LEGACY_VERIFY_ONLY",
+        rejection_code=None,
+    )
 
     return (
         (
@@ -2074,8 +2129,28 @@ def _make_evaluation_self_test_cases() -> tuple[
             CODE_INVALID_ISO_DATE,
         ),
         (
-            "negative_policy_digest_trailing_newline",
-            trailing_newline_digest,
+            "negative_trailing_newline_policy_digest",
+            trailing_nl_policy_digest,
+            False,
+            CODE_SCHEMA_VALIDATION_FAILED,
+        ),
+        (
+            "negative_trailing_newline_evaluated_date",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="HYBRID_ED25519_ML_DSA_65",
+                evaluated_date="2028-01-01\n",
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            False,
+            CODE_INVALID_ISO_DATE,
+        ),
+        (
+            "negative_trailing_newline_legacy_artifact_digest",
+            trailing_nl_legacy_payload,
             False,
             CODE_SCHEMA_VALIDATION_FAILED,
         ),

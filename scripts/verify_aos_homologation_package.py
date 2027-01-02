@@ -164,8 +164,8 @@ EXPECTED_READ_ONLY_CONTRACT_REFERENCES: tuple[dict[str, Any], ...] = (
     {
         "contract_id": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1",
         "short_id": "ERSC-v0.1",
-        "delta_id": None,
         "version": "0.1.0",
+        "delta_id": None,
         "schema_path": "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
         "schema_id": (
             "https://arkhe.computer/schemas/aos/v0.1/"
@@ -180,7 +180,7 @@ EXPECTED_READ_ONLY_CONTRACT_REFERENCES: tuple[dict[str, Any], ...] = (
     },
 )
 
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 
 AGI_GO_MATRIX_REL = agi_go_f0_ssot.ADVERSARIAL_MATRIX_REL
 AGI_GO_F0_SCHEMAS: tuple[str, ...] = agi_go_f0_ssot.EXPECTED_AGI_GO_SCHEMAS
@@ -305,17 +305,18 @@ class VerificationReport:
         return payload
 
 
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
 def _is_non_empty_str(value: Any) -> bool:
-    return (
-        isinstance(value, str) and bool(value.strip()) and "\n" not in value and "\r" not in value
-    )
+    return isinstance(value, str) and bool(value.strip()) and not _contains_control_chars(value)
 
 
 def _is_valid_sha256_prefixed(value: Any) -> bool:
     return (
         isinstance(value, str)
-        and "\n" not in value
-        and "\r" not in value
+        and not _contains_control_chars(value)
         and bool(SHA256_PREFIXED_RE.fullmatch(value))
     )
 
@@ -784,13 +785,13 @@ def verify_homologation_report(
             )
         )
 
-    # 2. Identificador de relatório e digest canônico do envelope.
+    # 2. Identificador de relatório e digest canônico do envelope (sem caracteres de controle).
     report_id = report.get("report_id")
     if not _is_non_empty_str(report_id):
         violations.append(
             Violation(
                 "SCHEMA_VALIDATION_FAILED",
-                "report_id deve ser string não vazia em linha única sem \\n ou \\r",
+                "report_id deve ser string não vazia em linha única sem caracteres de controle",
             )
         )
 
@@ -799,7 +800,7 @@ def verify_homologation_report(
         violations.append(
             Violation(
                 "MISSING_EVIDENCE_SHA256",
-                "report_digest deve obedecer ao formato canônico ^sha256:[0-9a-f]{64}\\Z sem \\n ou \\r",
+                r"report_digest deve obedecer ao formato canônico \Asha256:[0-9a-f]{64}\Z sem caracteres de controle",
             )
         )
 
@@ -827,7 +828,7 @@ def verify_homologation_report(
                 Violation(
                     "SCHEMA_VALIDATION_FAILED",
                     "independent_verification.executor_identity deve ser string não vazia "
-                    "em linha única sem \\n ou \\r",
+                    "em linha única sem caracteres de controle",
                 )
             )
         if not _is_non_empty_str(verifier_id):
@@ -835,7 +836,7 @@ def verify_homologation_report(
                 Violation(
                     "SCHEMA_VALIDATION_FAILED",
                     "independent_verification.verifier_identity deve ser string não vazia "
-                    "em linha única sem \\n ou \\r",
+                    "em linha única sem caracteres de controle",
                 )
             )
         if (
@@ -852,6 +853,15 @@ def verify_homologation_report(
                         "verifier_identity deve diferir de executor_identity",
                     )
                 )
+        ev_bundle_sha = indep.get("evidence_bundle_sha256")
+        if ev_bundle_sha is not None and not _is_valid_sha256_prefixed(ev_bundle_sha):
+            violations.append(
+                Violation(
+                    "MISSING_EVIDENCE_SHA256",
+                    "independent_verification.evidence_bundle_sha256 deve obedecer ao formato "
+                    r"canônico \Asha256:[0-9a-f]{64}\Z sem caracteres de controle",
+                )
+            )
         repro_status = indep.get("reproduction_status")
         g12_sep = indep.get("g12_identity_separation_verified")
         if repro_status == "INDEPENDENTLY_REPRODUCED" and g12_sep is not True:
@@ -895,6 +905,15 @@ def verify_homologation_report(
                     f"literal {PREF_PEI_DISCLAIMER!r}",
                 )
             )
+        hom_ref = epistemic.get("homologation_report_ref")
+        if hom_ref is not None and not _is_non_empty_str(hom_ref):
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    "epistemic_boundaries.homologation_report_ref não pode conter caracteres "
+                    "de controle ou ser vazio",
+                )
+            )
     else:
         violations.append(
             Violation(
@@ -935,8 +954,17 @@ def verify_homologation_report(
                 )
             else:
                 seen_gates.add(gid)
+            gate_ev_sha = item.get("evidence_sha256")
+            if gate_ev_sha is not None and not _is_valid_sha256_prefixed(gate_ev_sha):
+                violations.append(
+                    Violation(
+                        "MISSING_EVIDENCE_SHA256",
+                        f"gate {gid!r} declara evidence_sha256 inválido ou com caractere de "
+                        "controle",
+                    )
+                )
             if item.get("status") == "VERIFIED_IN_SCOPE" and not _is_valid_sha256_prefixed(
-                item.get("evidence_sha256")
+                gate_ev_sha
             ):
                 violations.append(
                     Violation(
@@ -992,8 +1020,17 @@ def verify_homologation_report(
                 )
             else:
                 seen_criteria.add(cid)
+            ac_ev_sha = item.get("evidence_sha256")
+            if ac_ev_sha is not None and not _is_valid_sha256_prefixed(ac_ev_sha):
+                violations.append(
+                    Violation(
+                        "MISSING_EVIDENCE_SHA256",
+                        f"critério {cid!r} declara evidence_sha256 inválido ou com caractere de "
+                        "controle",
+                    )
+                )
             if item.get("status") == "VERIFIED_IN_SCOPE" and not _is_valid_sha256_prefixed(
-                item.get("evidence_sha256")
+                ac_ev_sha
             ):
                 violations.append(
                     Violation(
@@ -1522,6 +1559,9 @@ def _make_self_test_cases() -> tuple[
         doc["pqc_policy_compliance"]["policy_verdict"] = "ALLOW"
         doc["pqc_policy_compliance"]["rejection_code"] = None
 
+    def _trailing_nl_report_digest(doc: dict[str, Any]) -> None:
+        doc["report_digest"] = f"{doc['report_digest']}\n"
+
     return (
         ("positive_draft_report", False, True, None, _noop),
         ("positive_verified_report", True, True, None, _noop),
@@ -1661,6 +1701,13 @@ def _make_self_test_cases() -> tuple[
             False,
             pqc_policy.CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
             _pqc_ed25519_verify_post_cutoff_no_provenance,
+        ),
+        (
+            "negative_trailing_newline_report_digest",
+            True,
+            False,
+            "MISSING_EVIDENCE_SHA256",
+            _trailing_nl_report_digest,
         ),
         (
             "negative_report_id_trailing_newline",

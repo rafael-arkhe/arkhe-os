@@ -107,13 +107,41 @@ def _require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+UTC_RFC3339_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z\Z")
+
+
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _check_no_control_chars(node: Any, path: str, errors: list[str]) -> None:
+    """Rejeita recursivamente caracteres de controle (`\\n`, `\\r`, `\\x00`, etc.) em strings."""
+    if isinstance(node, str):
+        if _contains_control_chars(node):
+            errors.append(
+                f"{path}: string contém caractere de controle proibido (\\n, \\r, \\x00, etc.)"
+            )
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(key, str) and _contains_control_chars(key):
+                errors.append(f"{path}: chave contém caractere de controle proibido: {key!r}")
+            _check_no_control_chars(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_no_control_chars(item, f"{path}[{idx}]", errors)
+
+
 def _build_strict_format_checker() -> FormatChecker:
     """Constrói FormatChecker com validação RFC 3339 UTC estrita para date-time."""
     checker = FormatChecker()
 
     @checker.checks("date-time")
     def _check_strict_rfc3339_utc(value: object) -> bool:
-        if not isinstance(value, str) or "\n" in value or "\r" in value or not value.endswith("Z"):
+        if (
+            not isinstance(value, str)
+            or _contains_control_chars(value)
+            or not UTC_RFC3339_RE.fullmatch(value)
+        ):
             return False
         try:
             datetime.fromisoformat(value[:-1] + "+00:00")
@@ -189,6 +217,8 @@ def validate_contract_metadata(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
 def _validate_ersc_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str]:
     """Valida registro ERSC-v0.1 via Draft202012Validator + invariantes cross-field."""
     errors: list[str] = []
+
+    _check_no_control_chars(record, "$", errors)
 
     rev_model = record.get("revocation_ordering_model")
     if isinstance(rev_model, dict) and rev_model.get("model_id") == "SNAPSHOT_ONLY":
@@ -1524,6 +1554,77 @@ def test_ersc_i09_i10_epistemic_locks_additional_properties_timestamp_and_tamper
     dst.write_text(json.dumps(tampered, indent=2), encoding="utf-8")
     with pytest.raises(ValueError, match=r"epistemic_locks\.IMPLEMENTATION"):
         validate_contract_metadata(tmp_path)
+
+
+def test_ersc_rejects_trailing_newline_and_control_chars_on_all_pattern_fields() -> None:
+    """Rejeita bypass de trailing newline (`\\n`), `\\r` e `\\x00` nos 9 campos com pattern e em recorded_at_utc."""
+    schema = validate_contract_metadata(REPO_ROOT)
+
+    field_mutators: tuple[tuple[str, Callable[[dict[str, Any], str], None]], ...] = (
+        ("record_id", lambda d, s: d.__setitem__("record_id", f"{d['record_id']}{s}")),
+        (
+            "recorded_at_utc",
+            lambda d, s: d.__setitem__("recorded_at_utc", f"{d['recorded_at_utc']}{s}"),
+        ),
+        (
+            "runtime_profile.runtime_version_ref",
+            lambda d, s: d["runtime_profile"].__setitem__(
+                "runtime_version_ref", f"{d['runtime_profile']['runtime_version_ref']}{s}"
+            ),
+        ),
+        (
+            "subordination_envelope.scope_id",
+            lambda d, s: d["subordination_envelope"].__setitem__(
+                "scope_id", f"{d['subordination_envelope']['scope_id']}{s}"
+            ),
+        ),
+        (
+            "subordination_envelope.capability_envelope_digest",
+            lambda d, s: d["subordination_envelope"].__setitem__(
+                "capability_envelope_digest",
+                f"{d['subordination_envelope']['capability_envelope_digest']}{s}",
+            ),
+        ),
+        (
+            "execution_fence.target_resource_id",
+            lambda d, s: d["execution_fence"].__setitem__(
+                "target_resource_id", f"{d['execution_fence']['target_resource_id']}{s}"
+            ),
+        ),
+        (
+            "egress_and_identity_containment.egress_policy_ref",
+            lambda d, s: d["egress_and_identity_containment"].__setitem__(
+                "egress_policy_ref",
+                f"{d['egress_and_identity_containment']['egress_policy_ref']}{s}",
+            ),
+        ),
+        (
+            "provenance_binding.artifact_digest",
+            lambda d, s: d["provenance_binding"].__setitem__(
+                "artifact_digest", f"{d['provenance_binding']['artifact_digest']}{s}"
+            ),
+        ),
+        (
+            "provenance_binding.executor_identity_ref",
+            lambda d, s: d["provenance_binding"].__setitem__(
+                "executor_identity_ref",
+                f"{d['provenance_binding']['executor_identity_ref']}{s}",
+            ),
+        ),
+        (
+            "provenance_binding.independent_verifier_identity_ref",
+            lambda d, s: d["provenance_binding"].__setitem__(
+                "independent_verifier_identity_ref",
+                f"{d['provenance_binding']['independent_verifier_identity_ref']}{s}",
+            ),
+        ),
+    )
+
+    for suffix_name, suffix in (("lf", "\n"), ("cr", "\r"), ("nul", "\x00")):
+        for field_label, mutator in field_mutators:
+            candidate = copy.deepcopy(_make_valid_record(profile_id="OPENHANDS"))
+            mutator(candidate, suffix)
+            _assert_rejected(schema, f"{field_label}_trailing_{suffix_name}", candidate)
 
 
 def test_pqc_transition_2028_traceability_in_readonly_refs_provenance_and_adk_fail_closed() -> None:

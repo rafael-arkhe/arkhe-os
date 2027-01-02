@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
   "title": "AOS-HOMOLOGATION-PACKAGE-v0.1 — Envelope Normativo HOMOLOGATION-REPORT (Gates G0–G12, AOS-I20)",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12, additionalProperties: false em todos os nós de objeto) do pacote AOS-HOMOLOGATION-PACKAGE e do envelope HOMOLOGATION-REPORT exigido por AOS-I20. Conecta os 11 contratos fechados (AOS-HW-001..AOS-EVIDENCE-001) e as 40 fixtures (AOS-FX-001..040) aos 20 critérios AOS-AC01..AC20, 20 invariantes AOS-I01..I20, 8 invariantes de memória AOS-MEM-I01..I08, 24 ameaças AOS-T01..T24 e níveis T0–T7 nos Gates G0–G12, preservando HOMOLOGATION = NOT_ESTABLISHED, FREEZE = NOT_AUTHORIZED, PREF/PEI != prova criptográfica ou garantia formal de não-vazamento e exigindo verifier_identity != executor_identity no Gate G12 e evidência SHA-256 antes de qualquer promoção.",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12, additionalProperties: false em todos os nós de objeto) do pacote AOS-HOMOLOGATION-PACKAGE e do envelope HOMOLOGATION-REPORT exigido por AOS-I20. Conecta os 11 contratos fechados (AOS-HW-001..AOS-EVIDENCE-001) e as 40 fixtures (AOS-FX-001..040) aos 20 critérios AOS-AC01..AC20, 20 invariantes AOS-I01..I20, 8 invariantes de memória AOS-MEM-I01..I08, 24 ameaças AOS-T01..T24 e níveis T0–T7 nos Gates G0–G12, preservando HOMOLOGATION = NOT_ESTABLISHED, FREEZE = NOT_AUTHORIZED, PREF/PEI != prova criptográfica ou garantia formal de não-vazamento, rejeição fail-closed de caracteres de controle (\\n, \\r, \\x00) em digests, identidades, IDs e datas ISO, e exigindo verifier_identity != executor_identity no Gate G12 e evidência SHA-256 antes de qualquer promoção.",
   "x-aos-contract": {
     "package_id": "AOS-HOMOLOGATION-PACKAGE",
     "version": "0.1.0-draft",
@@ -186,6 +186,20 @@
       "G11",
       "G12"
     ],
+    "control_character_policy": {
+      "forbidden_chars": [
+        "\\n",
+        "\\r",
+        "\\x00"
+      ],
+      "enforced_on": [
+        "digests",
+        "identities",
+        "identifiers",
+        "iso_dates"
+      ],
+      "verifier_anchor_policy": "STRICT_FULL_STRING_NO_TRAILING_NEWLINE"
+    },
     "read_only_contract_references": {
       "gate_g0_mutation_allowed": false,
       "contracts": [
@@ -252,8 +266,8 @@
     "report_id": {
       "type": "string",
       "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Identificador único e auditável do relatório de homologação em linha única; qualquer \\n ou \\r (inclusive \\n final) é rejeitado fail-closed."
+      "pattern": "^[^\\r\\n\\x00]*\\S[^\\r\\n\\x00]*$",
+      "description": "Identificador único e auditável do relatório de homologação em linha única; caracteres de controle (\\n, \\r, \\x00, inclusive \\n final) são rejeitados fail-closed."
     },
     "package_status": {
       "type": "object",
@@ -340,14 +354,14 @@
         "executor_identity": {
           "type": "string",
           "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identidade em linha única do executor que produziu os artefatos submetidos à homologação; qualquer \\n ou \\r (inclusive \\n final) é rejeitado fail-closed."
+          "pattern": "^[^\\r\\n\\x00]*\\S[^\\r\\n\\x00]*$",
+          "description": "Identidade em linha única do executor que produziu os artefatos submetidos à homologação; caracteres de controle (\\n, \\r, \\x00, inclusive \\n final) são rejeitados fail-closed."
         },
         "verifier_identity": {
           "type": "string",
           "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identidade em linha única do verificador independente do Gate G12 (deve diferir de executor_identity); qualquer \\n ou \\r (inclusive \\n final) é rejeitado fail-closed."
+          "pattern": "^[^\\r\\n\\x00]*\\S[^\\r\\n\\x00]*$",
+          "description": "Identidade em linha única do verificador independente do Gate G12 (deve diferir de executor_identity); caracteres de controle (\\n, \\r, \\x00, inclusive \\n final) são rejeitados fail-closed."
         },
         "self_attestation_allowed": {
           "type": "boolean",
@@ -382,7 +396,7 @@
               "pattern": "^sha256:[0-9a-f]{64}$"
             }
           ],
-          "description": "Digest SHA-256 canônico do pacote de evidência exportado por AOS-EVIDENCE-001 (obrigatório para promoção)."
+          "description": "Digest SHA-256 canônico do pacote de evidência exportado por AOS-EVIDENCE-001 (obrigatório para promoção); caracteres de controle (\\n, \\r, \\x00) e quebra de linha final são estritamente proibidos."
         }
       }
     },
@@ -954,7 +968,7 @@
     "report_digest": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$",
-      "description": "Digest SHA-256 canônico do envelope HOMOLOGATION-REPORT (AOS-I17)."
+      "description": "Digest SHA-256 canônico do envelope HOMOLOGATION-REPORT (AOS-I17); caracteres de controle (\\n, \\r, \\x00) e quebra de linha final são estritamente proibidos."
     }
   },
   "allOf": [

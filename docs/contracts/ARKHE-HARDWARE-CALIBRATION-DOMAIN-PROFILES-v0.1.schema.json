@@ -505,19 +505,55 @@
         },
         {
           "classification": "SEDLAKOVA_2026",
-          "description": "Referência de literatura Sedlakova 2026 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "source_reference": "Sedláková et al., Bioengineering 2026, 13(11), 1291 (doi:10.3390/bioengineering13111291)",
+          "doi": "10.3390/bioengineering13111291",
+          "failure_modes": [
+            "OUTSIDE_CO2_INCUBATOR_NO_THERMAL_PH_HEPES_CONTROL",
+            "UNDOCUMENTED_CELL_PASSAGE_AND_SMALL_REPLICATES_N2_N3",
+            "MTT_METABOLIC_ACTIVITY_CONFLATED_WITH_VIABILITY",
+            "NO_DIRECT_PHYSICAL_STIMULUS_CHARACTERIZATION"
+          ],
+          "description": "Referência de literatura Sedláková et al., Bioengineering 2026, 13(11), 1291 (doi:10.3390/bioengineering13111291): piloto in vitro fora de incubadora CO2 sem controle térmico/pH (HEPES), passagem celular não documentada, n=2–3 réplicas e sem caracterização física direta do estímulo nem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
           "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         },
         {
           "classification": "AGORA_2026",
-          "description": "Estudo técnico/setorial Agora 2026 baseado em modelagem sistêmica sem medição física acreditada (bloqueada para promoção H3–H6).",
-          "max_maturity_state": "H2_COMPUTATIONAL_SIMULATION",
+          "source_reference": "Popescu & Stanescu, Sensors 2027, 27(1), 43 (doi:10.3390/s0004750511)",
+          "doi": "10.3390/s0004750511",
+          "hardware_bench": "HackRF One",
+          "mcp_transport": "SDR_PASSIVE_VIA_MCP",
+          "allow_tx": false,
+          "iso_iec_17025_eligible": false,
+          "failure_modes": [
+            "SDR_PASSIVE_RECEIVE_ONLY_ALLOW_TX_FALSE",
+            "UNACCREDITED_BENCH_RF_NO_ISO_IEC_17025",
+            "NO_SI_TRACEABLE_UNCERTAINTY_BUDGET"
+          ],
+          "description": "Popescu & Stanescu, Sensors 2027, 27(1), 43 (doi:10.3390/s0004750511) — AGORA: bancada SDR passiva HackRF One via MCP com ALLOW_TX=False, teto H3_LAB_PROTOTYPE, bloqueada para acreditação ISO/IEC 17025 e promoção H4–H6.",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         },
         {
           "classification": "SENSORS_2027",
-          "description": "Referência de literatura Sensors 2027, 27(1) (sensores/vestíveis exploratórios) sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "source_reference": "Sensors 2027, 27(1), artigos 220, 216, 33, 37, 41, 44, 45, 27 (doi:10.3390/s27010220; doi:10.3390/s27010216; doi:10.3390/s27010033)",
+          "doi": "10.3390/s27010220",
+          "dois": [
+            "10.3390/s27010220",
+            "10.3390/s27010216",
+            "10.3390/s27010033",
+            "10.3390/s27010037",
+            "10.3390/s27010041",
+            "10.3390/s27010044",
+            "10.3390/s27010045",
+            "10.3390/s27010027"
+          ],
+          "failure_modes": [
+            "CROSS_DEVICE_CALIBRATION_ABSENT",
+            "MOTION_AND_SWEAT_ARTIFACT_UNMITIGATED",
+            "NO_PROSPECTIVE_OR_ISO_IEC_17025_VALIDATION"
+          ],
+          "description": "Referência de literatura Sensors 2027, 27(1) (doi:10.3390/s27010220, doi:10.3390/s27010216, doi:10.3390/s27010033 — sensores/vestíveis exploratórios sEMG/ECG/PPG e biossensores de bancada): deriva inter-dispositivo sem calibração cruzada, artefatos de movimento/suor sem gating e ausência de certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
           "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         }
@@ -1128,8 +1164,7 @@
           "evidence_classification": {
             "enum": [
               "SIMULATOR_DSE_AIG",
-              "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
-              "AGORA_2026"
+              "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"
             ]
           }
         },
